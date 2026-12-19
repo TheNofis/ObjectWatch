@@ -110,10 +110,7 @@ impl Workspace {
         if item.kind == Kind::File {
             desc.push_str(&format!("\n{} bytes", item.size));
         }
-        if let Some(t) = item
-            .modified
-            .and_then(|ts| jiff::Timestamp::from_second(ts).ok())
-        {
+        if let Some(t) = item.modified {
             desc.push_str(&format!(
                 "   ·   {}",
                 t.to_zoned_datetime(jiff::tz::TimeZone::system())

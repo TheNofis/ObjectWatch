@@ -1,7 +1,6 @@
-use crate::storage::{Entry, Kind, Location, file_time, validate_name};
+use crate::storage::{Entry, Kind, Location, validate_name};
 use anyhow::{Context, Result, bail, ensure};
 use aws_sdk_s3::{
-    error::ProvideErrorMetadata,
     primitives::ByteStream,
     types::{CompletedMultipartUpload, CompletedPart},
 };
@@ -54,7 +53,7 @@ pub struct Transfer {
     pub item: Entry,
     pub to: Location,
     pub name: String,
-    pub replace: bool,
+    pub replace: Option<Entry>,
     pub move_source: bool,
 }
 
@@ -65,7 +64,7 @@ struct Input {
 }
 
 #[derive(Debug)]
-pub struct Conflict;
+pub struct Conflict(pub Entry);
 impl std::fmt::Display for Conflict {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("File exists")
@@ -76,10 +75,11 @@ impl std::error::Error for Conflict {}
 async fn ensure_directory(path: &Path) -> Result<()> {
     let parents = path.ancestors().collect::<Vec<_>>();
     for dir in parents.into_iter().rev() {
-        if dir.as_os_str().is_empty() {
+        if dir.parent().is_none() {
             continue;
         }
-        if let Err(e) = tokio::fs::create_dir(dir).await
+        if !tokio::fs::try_exists(dir).await?
+            && let Err(e) = tokio::fs::create_dir(dir).await
             && e.kind() != ErrorKind::AlreadyExists
         {
             return Err(e.into());
@@ -100,7 +100,7 @@ impl Transfer {
             to,
             name: item.name.clone(),
             item,
-            replace: false,
+            replace: None,
             move_source: false,
         }
     }
@@ -111,14 +111,11 @@ impl Transfer {
             Location::Local(dir) => {
                 let path = dir.join(name);
                 let meta = tokio::fs::symlink_metadata(&path).await?;
-                ensure!(
-                    meta.is_file()
-                        && meta.len() == self.item.size
-                        && file_time(&meta) == self.item.modified,
-                    "Source changed. Refresh and retry"
-                );
+                self.item.check_local(&meta)?;
+                let file = tokio::fs::File::open(path).await?;
+                self.item.check_local(&file.metadata().await?)?;
                 Ok(Input {
-                    stream: Box::new(tokio::fs::File::open(path).await?),
+                    stream: Box::new(file),
                     content_type: mime_guess::from_path(name).first_raw().map(String::from),
                     metadata: None,
                 })
@@ -139,6 +136,56 @@ impl Transfer {
                 })
             }
         }
+    }
+
+    async fn check_destination(&self) -> Result<()> {
+        let current = match &self.to {
+            Location::Local(dir) => match tokio::fs::symlink_metadata(dir.join(&self.name)).await {
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                result => {
+                    let meta = result?;
+                    ensure!(meta.is_file(), "Destination is not a regular file");
+                    let entry = Entry::local(self.name.clone(), &meta)?;
+                    ensure!(
+                        entry.modified.is_some(),
+                        "Cannot check destination modification time"
+                    );
+                    Some(entry)
+                }
+            },
+            Location::S3(remote, bucket, prefix) => {
+                match remote
+                    .client
+                    .head_object()
+                    .bucket(bucket)
+                    .key(format!("{prefix}{}", self.name))
+                    .send()
+                    .await
+                {
+                    Err(e) if e.raw_response().is_some_and(|r| r.status().as_u16() == 404) => None,
+                    result => {
+                        let head = result?;
+                        Some(Entry {
+                            name: self.name.clone(),
+                            kind: Kind::File,
+                            size: head.content_length().unwrap_or_default().max(0) as u64,
+                            modified: head
+                                .last_modified()
+                                .and_then(|v| jiff::Timestamp::from_second(v.secs()).ok()),
+                            etag: Some(
+                                head.e_tag
+                                    .context("Cannot safely replace an object without an ETag")?,
+                            ),
+                        })
+                    }
+                }
+            }
+        };
+        if current != self.replace {
+            let item = current.context("Destination was removed. Retry to copy again")?;
+            return Err(Conflict(item).into());
+        }
+        Ok(())
     }
 
     pub async fn run(&self, progress: &Progress) -> Result<()> {
@@ -172,9 +219,7 @@ impl Transfer {
                         "Source and destination are identical"
                     );
                 }
-                if dest.try_exists()? && !self.replace {
-                    return Err(Conflict.into());
-                }
+                self.check_destination().await?;
                 let mut input = self.input().await?;
                 let temp = NamedTempFile::new_in(dir)?;
                 let mut out = tokio::fs::File::from_std(temp.reopen()?);
@@ -195,40 +240,21 @@ impl Transfer {
                 out.sync_all().await?;
                 drop(out);
                 progress.ready().await?;
-                if self.replace {
+                if self.replace.is_some() {
+                    self.check_destination().await?;
                     temp.persist(dest)?;
-                } else if let Err(err) = temp.persist_noclobber(dest) {
-                    if err.error.kind() == ErrorKind::AlreadyExists {
-                        return Err(Conflict.into());
-                    }
-                    return Err(err.into());
+                } else {
+                    temp.persist_noclobber(dest)?;
                 }
             }
-            Location::S3(remote, bucket, prefix) => {
-                let key = format!("{prefix}{}", self.name);
-                let client = &remote.client;
-                if !self.replace {
-                    match client.head_object().bucket(bucket).key(&key).send().await {
-                        Ok(_) => return Err(Conflict.into()),
-                        Err(e) if e.raw_response().is_some_and(|r| r.status().as_u16() == 404) => {}
-                        Err(e) => return Err(e.into()),
-                    }
-                }
+            Location::S3(..) => {
+                self.check_destination().await?;
                 let input = self.input().await?;
                 self.upload(input, progress).await?;
             }
         }
         if self.move_source {
             progress.ready().await?;
-            if let Location::Local(dir) = &self.from {
-                let meta = tokio::fs::symlink_metadata(dir.join(&self.item.name)).await?;
-                ensure!(
-                    meta.is_file()
-                        && meta.len() == self.item.size
-                        && file_time(&meta) == self.item.modified,
-                    "Copied, but the original file changed. It was kept."
-                );
-            }
             self.from
                 .remove(&self.item)
                 .await
@@ -263,7 +289,8 @@ impl Transfer {
         };
         let client = &remote.client;
         let key = format!("{prefix}{}", self.name);
-        let guard = (!self.replace).then(|| "*".to_string());
+        let guard = self.replace.is_none().then(|| "*".to_string());
+        let etag = self.replace.as_ref().and_then(|e| e.etag.clone());
         let size = self.item.size;
         let part_size = size.div_ceil(10_000).max(8 * 1024 * 1024);
         ensure!(
@@ -273,22 +300,17 @@ impl Transfer {
         let mut buf = vec![0; part_size.min(size) as usize];
         if size <= part_size {
             read_part(&mut input, &mut buf, progress, true).await?;
-            let result = client
+            client
                 .put_object()
                 .bucket(bucket)
                 .key(&key)
                 .set_content_type(input.content_type)
                 .set_metadata(input.metadata)
                 .set_if_none_match(guard)
+                .set_if_match(etag)
                 .body(ByteStream::from(buf))
                 .send()
-                .await;
-            if let Err(e) = &result
-                && e.as_service_error().and_then(|e| e.code()) == Some("PreconditionFailed")
-            {
-                return Err(Conflict.into());
-            }
-            result?;
+                .await?;
             progress.bytes.store(size, Relaxed);
             return Ok(());
         }
@@ -332,23 +354,16 @@ impl Transfer {
                 remaining -= len;
             }
             progress.ready().await?;
-            let result = client
+            client
                 .complete_multipart_upload()
                 .bucket(bucket)
                 .key(&key)
                 .upload_id(id)
                 .set_if_none_match(guard)
+                .set_if_match(etag)
                 .multipart_upload(completed.build())
                 .send()
-                .await;
-            if let Err(error) = &result
-                && error
-                    .raw_response()
-                    .is_some_and(|r| r.status().as_u16() == 412)
-            {
-                return Err(Conflict.into());
-            }
-            result?;
+                .await?;
             Ok(())
         }
         .await;
@@ -404,8 +419,12 @@ mod tests {
             Location::Local(temp.path().into()),
         );
         let progress = Progress::default();
-        assert!(job.run(&progress).await.unwrap_err().is::<Conflict>());
-        job.replace = true;
+        let conflict = job
+            .run(&progress)
+            .await
+            .unwrap_err()
+            .downcast::<Conflict>()?;
+        job.replace = Some(conflict.0);
         progress.limit.store(512, Relaxed);
         let (r, ()) = tokio::join!(job.run(&progress), async {
             tokio::time::sleep(Duration::from_millis(150)).await;
@@ -460,7 +479,27 @@ mod tests {
                 .run(&Progress::default())
                 .await?;
             assert_eq!(fs::read(&path)?, data);
-            remote.remove(&object).await?;
+            let mut replace = upload.clone();
+            replace.replace = Some(object.clone());
+            let Location::S3(r, b, p) = &remote else {
+                unreachable!()
+            };
+            r.client
+                .put_object()
+                .bucket(b)
+                .key(format!("{p}{name}"))
+                .body(ByteStream::from_static(b"later"))
+                .send()
+                .await?;
+            let result = replace.run(&Progress::default()).await.unwrap_err();
+            let conflict = result.downcast::<Conflict>()?;
+            assert_eq!(conflict.0.size, 5);
+            replace.replace = Some(conflict.0);
+            replace.item = local.list().await?.remove(0);
+            replace.run(&Progress::default()).await?;
+            let current = remote.list().await?.remove(0);
+            assert_eq!(current.size, size as u64);
+            remote.remove(&current).await?;
         }
         base.remove(&folder).await?;
         root.remove(&bucket_item).await?;

@@ -24,6 +24,13 @@ pub async fn plan(
     move_source: bool,
     show_hidden: bool,
 ) -> Result<Vec<Transfer>> {
+    let mut from = from;
+    let mut to = to;
+    for location in [&mut from, &mut to] {
+        if let Location::Local(dir) = location {
+            *dir = tokio::fs::canonicalize(&*dir).await?;
+        }
+    }
     ensure!(
         !from.is_root() && !to.is_root(),
         "Open a folder or bucket in each pane"
@@ -80,7 +87,7 @@ pub async fn plan(
                     if task.matches(other).await? {
                         continue;
                     }
-                    task.replace = true;
+                    task.replace = Some(other.clone());
                 }
                 task.move_source = move_source;
                 files.push(task);
@@ -112,7 +119,11 @@ mod tests {
         let dest = Location::Local(b.clone());
         let changes = plan(source.clone(), dest.clone(), None, false, false).await?;
         assert_eq!(changes.len(), 3);
-        assert!(changes.iter().any(|t| t.name == "diff" && t.replace));
+        assert!(
+            changes
+                .iter()
+                .any(|t| t.name == "diff" && t.replace.is_some())
+        );
         assert_eq!(fs::read(b.join("diff"))?, b"4321");
         assert!(!b.join("new").exists());
         for task in changes {
@@ -131,6 +142,67 @@ mod tests {
                 .await
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stale_sync_plan_cannot_replace_a_newer_file() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = temp.path().join("source");
+        let target = temp.path().join("target");
+        fs::create_dir(&source)?;
+        fs::create_dir(&target)?;
+        fs::write(source.join("item"), b"replace")?;
+        let file = target.join("item");
+        fs::write(&file, b"initial")?;
+        let mut jobs = plan(
+            Location::Local(source),
+            Location::Local(target),
+            None,
+            false,
+            false,
+        )
+        .await?;
+        assert_eq!(jobs.len(), 1);
+        let job = jobs.pop().unwrap();
+        fs::write(&file, b"changed")?;
+        let new_time = fs::metadata(&file)?.modified()? + std::time::Duration::from_secs(3);
+        fs::File::options()
+            .write(true)
+            .open(&file)?
+            .set_modified(new_time)?;
+        let error = job.run(&Default::default()).await.unwrap_err();
+        assert!(error.is::<crate::transfer::Conflict>());
+        assert_eq!(fs::read(&file)?, b"changed");
+        fs::remove_file(&file)?;
+        assert!(job.run(&Default::default()).await.is_err());
+        assert!(!file.exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn refuses_to_write_through_a_nested_symlink() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = temp.path().join("source");
+        let target = temp.path().join("target");
+        let outside = temp.path().join("outside");
+        fs::create_dir_all(source.join("escape"))?;
+        fs::write(source.join("escape/file"), b"private")?;
+        fs::create_dir(&outside)?;
+        fs::create_dir(&target)?;
+        std::os::unix::fs::symlink(&outside, target.join("escape"))?;
+        let jobs = plan(
+            Location::Local(source),
+            Location::Local(target),
+            None,
+            false,
+            false,
+        )
+        .await?;
+        assert_eq!(jobs.len(), 1);
+        assert!(jobs[0].run(&Default::default()).await.is_err());
+        assert!(!outside.join("file").exists());
         Ok(())
     }
 }

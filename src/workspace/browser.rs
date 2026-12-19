@@ -389,7 +389,6 @@ impl Workspace {
         let selected = pane.selected.contains(&index);
         let date = item
             .modified
-            .and_then(|ts| jiff::Timestamp::from_second(ts).ok())
             .map(|ts| {
                 ts.to_zoned_datetime(jiff::tz::TimeZone::system())
                     .strftime("%b %d, %H:%M")

@@ -8,7 +8,7 @@ use aws_sdk_s3::{
 use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
-    time::{Duration, UNIX_EPOCH},
+    time::Duration,
 };
 
 pub struct Remote {
@@ -22,23 +22,49 @@ pub enum Location {
     S3(Arc<Remote>, String, String),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Bucket,
     Folder,
     File,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub name: String,
     pub kind: Kind,
     pub size: u64,
-    pub modified: Option<i64>,
+    pub modified: Option<jiff::Timestamp>,
     pub etag: Option<String>,
 }
 
 impl Entry {
+    pub fn local(name: String, meta: &std::fs::Metadata) -> Result<Self> {
+        ensure!(
+            meta.is_dir() || meta.is_file(),
+            "Cannot transfer symbolic links or special files"
+        );
+        Ok(Self {
+            name,
+            kind: if meta.is_file() {
+                Kind::File
+            } else {
+                Kind::Folder
+            },
+            size: meta.len(),
+            modified: meta.modified().ok().and_then(|v| v.try_into().ok()),
+            etag: None,
+        })
+    }
+
+    pub fn check_local(&self, meta: &std::fs::Metadata) -> Result<()> {
+        ensure!(
+            self.modified.is_some() && self == &Self::local(self.name.clone(), meta)?,
+            "File changed. Refresh and retry"
+        );
+        Ok(())
+    }
+
     pub fn folder(name: &str) -> Self {
         Self {
             name: name.into(),
@@ -80,16 +106,6 @@ pub fn validate_name(name: &str) -> Result<()> {
         );
     }
     Ok(())
-}
-
-pub fn file_time(meta: &std::fs::Metadata) -> Option<i64> {
-    Some(
-        meta.modified()
-            .ok()?
-            .duration_since(UNIX_EPOCH)
-            .ok()?
-            .as_secs() as i64,
-    )
 }
 
 impl Location {
@@ -179,17 +195,7 @@ impl Location {
                     let Ok(name) = item.file_name().into_string() else {
                         continue;
                     };
-                    rows.push(Entry {
-                        name,
-                        kind: if meta.is_file() {
-                            Kind::File
-                        } else {
-                            Kind::Folder
-                        },
-                        size: meta.len(),
-                        modified: file_time(&meta),
-                        etag: None,
-                    });
+                    rows.push(Entry::local(name, &meta)?);
                 }
             }
             Self::S3(remote, bucket, _) if bucket.is_empty() => {
@@ -199,7 +205,9 @@ impl Location {
                         if let Some(name) = b.name() {
                             rows.push(Entry {
                                 kind: Kind::Bucket,
-                                modified: b.creation_date().map(|v| v.secs()),
+                                modified: b
+                                    .creation_date()
+                                    .and_then(|v| jiff::Timestamp::from_second(v.secs()).ok()),
                                 ..Entry::folder(name)
                             });
                         }
@@ -237,7 +245,9 @@ impl Location {
                             name: name.into(),
                             kind: Kind::File,
                             size: object.size().unwrap_or_default().max(0) as u64,
-                            modified: object.last_modified().map(|v| v.secs()),
+                            modified: object
+                                .last_modified()
+                                .and_then(|v| jiff::Timestamp::from_second(v.secs()).ok()),
                             etag: object.e_tag().map(str::to_owned),
                         });
                     }
@@ -284,7 +294,11 @@ impl Location {
             Self::Local(p) if item.kind == Kind::Folder => {
                 tokio::fs::remove_dir(p.join(&item.name)).await?
             }
-            Self::Local(p) => tokio::fs::remove_file(p.join(&item.name)).await?,
+            Self::Local(p) => {
+                let path = p.join(&item.name);
+                item.check_local(&tokio::fs::symlink_metadata(&path).await?)?;
+                tokio::fs::remove_file(path).await?
+            }
             Self::S3(r, _, _) if item.kind == Kind::Bucket => {
                 r.client.delete_bucket().bucket(&item.name).send().await?;
             }

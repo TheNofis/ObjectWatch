@@ -1,5 +1,5 @@
 use super::*;
-use crate::{plan::plan, storage::file_time};
+use crate::plan::plan;
 use gpui_component::{dialog::DialogButtonProps, progress::Progress as ProgressBar};
 
 #[derive(PartialEq)]
@@ -117,7 +117,10 @@ impl Workspace {
                     job.state = match result {
                         Ok(()) => Status::Complete,
                         Err(_) if job.progress.cancelled.load(Relaxed) => Status::Cancelled,
-                        Err(e) if e.is::<Conflict>() => Status::Conflict,
+                        Err(e) if e.is::<Conflict>() => {
+                            job.task.replace = Some(e.downcast::<Conflict>().unwrap().0);
+                            Status::Conflict
+                        }
                         Err(e) => Status::Failed(format!("{e:#}")),
                     };
                     s.pump(cx);
@@ -220,21 +223,7 @@ impl Workspace {
                         .context("Unsupported name")?;
                     let parent = path.parent().context("Select a folder or file")?.to_owned();
                     let meta = tokio::fs::symlink_metadata(&path).await?;
-                    ensure!(
-                        meta.is_dir() || meta.is_file(),
-                        "Cannot transfer symbolic links"
-                    );
-                    let item = Entry {
-                        name: name.into(),
-                        kind: if meta.is_file() {
-                            Kind::File
-                        } else {
-                            Kind::Folder
-                        },
-                        size: meta.len(),
-                        modified: file_time(&meta),
-                        etag: None,
-                    };
+                    let item = Entry::local(name.into(), &meta)?;
                     rows.extend(
                         plan(
                             Location::Local(parent),
@@ -304,7 +293,7 @@ impl Workspace {
 
     fn review(&self, files: Vec<Transfer>, w: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.weak_entity();
-        let replacements = files.iter().filter(|v| v.replace).count();
+        let replacements = files.iter().filter(|v| v.replace.is_some()).count();
         w.open_alert_dialog(cx, move |d, _, _| {
             let weak = weak.clone();
             let mut list = v_flex().id("changes").overflow_y_scroll().max_h(px(320.));
@@ -314,9 +303,13 @@ impl Workspace {
                         .gap_3()
                         .py_1()
                         .child(
-                            text(if t.replace { "Replace" } else { "Add" })
-                                .text_color(rgb(if t.replace { WARN } else { AMBER }))
-                                .w(px(70.)),
+                            text(if t.replace.is_some() {
+                                "Replace"
+                            } else {
+                                "Add"
+                            })
+                            .text_color(rgb(if t.replace.is_some() { WARN } else { AMBER }))
+                            .w(px(70.)),
                         )
                         .child(
                             text(format!(
@@ -387,7 +380,9 @@ impl Workspace {
 
     fn retry(&mut self, i: usize, replace: bool, cx: &mut Context<Self>) {
         let job = &mut self.jobs[i];
-        job.task.replace = replace;
+        if !replace {
+            job.task.replace = None;
+        }
         job.state = Status::Queued;
         job.progress = Arc::default();
         self.start(cx);
@@ -396,12 +391,19 @@ impl Workspace {
     fn resolve(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let job = &self.jobs[i];
         let task = &job.task;
-        let message = format!(
+        let mut message = format!(
             "{}\nFrom  {}\nTo  {}",
             task.name,
             task.from.describe(),
             task.to.describe()
         );
+        if let Some(current) = &task.replace {
+            message.push_str(&format!(
+                "\n\nExisting file   {}\nIncoming file   {}",
+                bytes(current.size),
+                bytes(task.item.size)
+            ));
+        }
         match &job.state {
             Status::Conflict => Self::confirm(
                 "Replace existing file?",
