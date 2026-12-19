@@ -76,7 +76,7 @@ impl Workspace {
         if files.iter().flat_map(|f| [&f.from, &f.to]).any(|loc| {
             matches!(loc, Location::S3(r, ..) if !self.remotes.get(&r.profile.id).is_some_and(|current| Arc::ptr_eq(r, current)))
         }) {
-            return self.error("Connection changed. Select the files again", cx);
+            return self.warn("Connection changed. Select the files again", cx);
         }
         self.jobs.extend(files.into_iter().map(|task| Job {
             task,
@@ -155,7 +155,7 @@ impl Workspace {
                             job.task.replace = Some(e.downcast::<Conflict>().unwrap().0);
                             Status::Conflict
                         }
-                        Err(e) => Status::Failed(format!("{e:#}")),
+                        Err(e) => Status::Failed(error_message(&e)),
                     };
                     s.pump(cx);
                     if !s.jobs.iter().any(|j| j.state == Status::Running) {
@@ -194,11 +194,11 @@ impl Workspace {
             pane.location.clone(),
             self.panes[1 - self.active].location.clone(),
         ) else {
-            return self.error("Open two locations to transfer files", cx);
+            return self.warn("Open two locations to transfer files", cx);
         };
         let items = pane.selection();
         if items.is_empty() {
-            return self.error("Select files or folders first", cx);
+            return self.warn("Select files or folders first", cx);
         }
         let count = items.len();
         let copy = move |s: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
@@ -243,7 +243,7 @@ impl Workspace {
 
     pub(super) fn external(&mut self, side: usize, paths: &[PathBuf], cx: &mut Context<Self>) {
         let Some(dest) = self.panes[side].location.clone() else {
-            return self.error("Choose a destination first", cx);
+            return self.warn("Choose a destination first", cx);
         };
         let paths = paths.to_vec();
         let show_hidden = self.settings.show_hidden;

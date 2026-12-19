@@ -205,7 +205,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn restore_deleted_version_and_abort_upload() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-history-{}", uuid::Uuid::new_v4());

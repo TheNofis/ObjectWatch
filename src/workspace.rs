@@ -13,7 +13,7 @@ mod versions;
 
 use super::{
     profile::{Bookmark, Keys, Profile, Settings},
-    storage::{Entry, Kind, Location, Remote, validate_name},
+    storage::{Entry, Kind, Location, Remote, error_message, validate_name},
     transfer::{Conflict, Progress, Transfer},
 };
 use anyhow::{Context as _, Result, ensure};
@@ -205,14 +205,18 @@ impl Workspace {
         .detach();
     }
 
-    fn error(&mut self, e: impl std::fmt::Display, cx: &mut Context<Self>) {
-        self.notice = Some((format!("{e:#}"), true));
+    fn error(&mut self, e: impl Into<anyhow::Error>, cx: &mut Context<Self>) {
+        self.warn(error_message(&e.into()), cx);
+    }
+
+    fn warn(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        self.notice = Some((message.into(), true));
         cx.notify();
     }
 
     fn save(&mut self, next: Settings, cx: &mut Context<Self>) -> bool {
         if let Some(err) = self.settings_error.clone() {
-            self.error(err, cx);
+            self.warn(err, cx);
             return false;
         }
         match next.save() {
@@ -292,7 +296,7 @@ impl Workspace {
                         pane.rows = rows;
                         pane.sort();
                     }
-                    Err(e) => pane.error = Some(format!("{e:#}")),
+                    Err(e) => pane.error = Some(error_message(&e)),
                 }
             },
             cx,

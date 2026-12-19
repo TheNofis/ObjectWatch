@@ -178,7 +178,10 @@ impl Target {
                 .send()
                 .await?;
         } else {
-            client
+            let has_abort = rules
+                .iter()
+                .any(|r| r.abort_incomplete_multipart_upload.is_some());
+            let put = client
                 .put_bucket_lifecycle_configuration()
                 .bucket(&self.bucket)
                 .set_transition_default_minimum_object_size(before.minimum.clone())
@@ -188,7 +191,17 @@ impl Target {
                         .build()?,
                 )
                 .send()
-                .await?;
+                .await;
+            if let Err(e) = put {
+                if has_abort
+                    && e.as_service_error().and_then(|e| e.code()) == Some("InvalidArgument")
+                {
+                    return Err(anyhow::Error::from(e).context(
+                        "Check whether this server supports automatic multipart cleanup",
+                    ));
+                }
+                return Err(e.into());
+            }
         }
         Ok(())
     }
@@ -215,7 +228,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn lifecycle_edits_preserve_sibling_rules_and_detect_changes() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-life-{}", uuid::Uuid::new_v4());
@@ -231,7 +244,14 @@ mod tests {
         let before = t.lifecycle().await?;
         let expire = before.new_rule("expiry", "drafts/", 45, false)?;
         let abort = before.new_rule("abort", "", 7, true)?;
-        t.set_lifecycle(&before, vec![expire, abort]).await?;
+        let second = if crate::storage::minio_fixture() {
+            let err = t.set_lifecycle(&before, vec![abort]).await.unwrap_err();
+            assert!(crate::storage::error_message(&err).contains("multipart cleanup"));
+            before.new_rule("secondary", "temp/", 72, false)?
+        } else {
+            abort
+        };
+        t.set_lifecycle(&before, vec![expire, second]).await?;
         let current = t.lifecycle().await?;
         assert_eq!(current.rules.len(), 2);
         assert!(t.set_lifecycle(&before, vec![]).await.is_err());

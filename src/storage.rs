@@ -405,20 +405,55 @@ impl Location {
     }
 }
 
+pub fn error_message(error: &anyhow::Error) -> String {
+    use aws_sdk_s3::error::ErrorMetadata;
+    let Some(meta) = error.root_cause().downcast_ref::<ErrorMetadata>() else {
+        return format!("{error:#}");
+    };
+    let code = meta.code().unwrap_or("S3");
+    let hint = match code {
+        "NotImplemented"
+            if meta
+                .message()
+                .is_none_or(|s| s.starts_with("A header you provided")) =>
+        {
+            "This server does not support the requested operation or one of its options."
+        }
+        "PreconditionFailed" => "The object changed. Refresh the folder before trying again.",
+        "InvalidAccessKeyId" => "Check the access key and the selected endpoint.",
+        "SignatureDoesNotMatch" => "Check the secret key, region and system clock.",
+        "ExpiredToken" => "Renew the session credentials and reconnect.",
+        _ => meta.message().unwrap_or("Request failed"),
+    };
+    let context = error.to_string();
+    if context == "service error" {
+        format!("{code} · {hint}")
+    } else {
+        format!("{context} · {code} · {hint}")
+    }
+}
+
+#[cfg(test)]
+pub fn minio_fixture() -> bool {
+    std::env::var("OBJECTWATCH_TEST_MINIO").as_deref() == Ok("1")
+}
+
 #[cfg(test)]
 pub async fn test_root() -> Result<Location> {
     use crate::profile::Keys;
+    // Integration tests create and delete buckets. Only allow the local fixtures.
+    let port = if minio_fixture() { 19857 } else { 19856 };
     let profile = Profile {
         name: "Test".into(),
-        endpoint: "http://127.0.0.1:19856".into(),
+        endpoint: format!("http://127.0.0.1:{port}"),
         region: "us-east-1".into(),
         path_style: true,
         ..Profile::default()
     };
     let client = profile
         .connect(Some(Keys {
-            access: "test".into(),
-            secret: "test".into(),
+            access: "objectwatch".into(),
+            secret: "objectwatch-test-secret".into(),
             token: String::new(),
         }))
         .await?;

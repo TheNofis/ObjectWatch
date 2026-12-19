@@ -307,7 +307,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn rename_remote_folder_preserves_data_and_refuses_a_merge() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-rename-{}", uuid::Uuid::new_v4());
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn folder_deletion_leaves_new_and_unrelated_objects_alone() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-delete-{}", uuid::Uuid::new_v4());

@@ -61,7 +61,7 @@ impl Workspace {
         let bucket = if bucket.is_empty() {
             let selected = self.panes[side].selection();
             if selected.len() != 1 {
-                return self.error("Choose one bucket", cx);
+                return self.warn("Choose one bucket", cx);
             }
             selected[0].name.clone()
         } else {
@@ -92,7 +92,7 @@ impl Workspace {
             return self.bucket_settings(self.active, w, cx);
         }
         if selection.len() != 1 {
-            return self.error("Choose one item to view its properties", cx);
+            return self.warn("Choose one item to view its properties", cx);
         }
         let item = selection.into_iter().next().unwrap();
         if item.kind == Kind::Bucket {

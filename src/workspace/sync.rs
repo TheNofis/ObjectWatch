@@ -147,10 +147,10 @@ impl Workspace {
             self.panes[self.active].location.clone(),
             self.panes[1 - self.active].location.clone(),
         ) else {
-            return self.error("Open a folder or bucket in each pane", cx);
+            return self.warn("Open a folder or bucket in each pane", cx);
         };
         if from.is_root() || to.is_root() || from.same_folder(&to) {
-            return self.error("Choose two separate folders or buckets", cx);
+            return self.warn("Choose two separate folders or buckets", cx);
         }
         let weak = cx.weak_entity();
         let reverse = Rc::new(Cell::new(false));

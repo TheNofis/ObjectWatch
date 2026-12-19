@@ -304,10 +304,10 @@ impl Workspace {
         };
         let items = pane.selection();
         if items.is_empty() {
-            return self.error("Select an item to delete", cx);
+            return self.warn("Select an item to delete", cx);
         }
         if self.deleting.is_some() {
-            return self.error("A deletion is already in progress", cx);
+            return self.warn("A deletion is already in progress", cx);
         }
         let summary = if items.len() == 1 {
             format!("“{}”", items[0].name)
@@ -368,7 +368,7 @@ impl Workspace {
         };
         let selection = pane.selection();
         if selection.len() != 1 || selection[0].kind == Kind::Bucket {
-            return self.error("Select one file or folder to rename", cx);
+            return self.warn("Select one file or folder to rename", cx);
         }
         let item = selection.into_iter().next().unwrap();
         let name = item.name.clone();
@@ -414,7 +414,7 @@ impl Workspace {
             || selection.len() != 1
             || selection[0].kind != Kind::File
         {
-            return self.error("Choose one remote file to share", cx);
+            return self.warn("Choose one remote file to share", cx);
         }
         match pane.location.as_ref().unwrap().object(&selection[0].name) {
             Ok(target) => Self::share_dialog(target, None, w, cx),

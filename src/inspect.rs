@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn object_and_bucket_tags_permissions_and_metadata() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-props-{}", uuid::Uuid::new_v4());

@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn bucket_controls_are_scoped_and_guard_against_stale_edits() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-controls-{}", uuid::Uuid::new_v4());
@@ -378,28 +378,42 @@ mod tests {
         assert!(t.usage().await?.is_empty());
         assert!(t.cors().await?.is_none());
         let cors = r#"[{"AllowedOrigins":["https://example.org"],"AllowedMethods":["GET","HEAD"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":120}]"#;
-        t.set_cors(&None, Some(cors.into())).await?;
-        let current = t.cors().await?;
-        assert_eq!(parse_cors(current.as_deref().unwrap())?, parse_cors(cors)?);
-        assert!(t.set_cors(&None, None).await.is_err());
-        t.set_cors(&current, None).await?;
-        assert!(t.cors().await?.is_none());
-        let access = t.public_block().await?;
-        t.set_public_block(access, [true; 4]).await?;
-        assert_eq!(t.public_block().await?, [true; 4]);
-        assert!(t.set_public_block([false; 4], [true; 4]).await.is_err());
-        let initial = t.encryption().await?;
-        t.set_encryption(&initial, ServerSideEncryption::Aes256, None, false)
-            .await?;
-        assert_eq!(
-            t.encryption()
-                .await?
-                .unwrap()
-                .apply_server_side_encryption_by_default
-                .unwrap()
-                .sse_algorithm,
-            ServerSideEncryption::Aes256
-        );
+        if crate::storage::minio_fixture() {
+            for error in [
+                t.set_cors(&None, Some(cors.into())).await.unwrap_err(),
+                t.public_block().await.unwrap_err(),
+                t.set_encryption(&None, ServerSideEncryption::Aes256, None, false)
+                    .await
+                    .unwrap_err(),
+            ] {
+                let reason = crate::storage::error_message(&error);
+                assert!(reason.contains("NotImplemented"), "{reason}");
+                assert!(!reason.contains("request_id"), "{reason}");
+            }
+        } else {
+            t.set_cors(&None, Some(cors.into())).await?;
+            let current = t.cors().await?;
+            assert_eq!(parse_cors(current.as_deref().unwrap())?, parse_cors(cors)?);
+            assert!(t.set_cors(&None, None).await.is_err());
+            t.set_cors(&current, None).await?;
+            assert!(t.cors().await?.is_none());
+            let access = t.public_block().await?;
+            t.set_public_block(access, [true; 4]).await?;
+            assert_eq!(t.public_block().await?, [true; 4]);
+            assert!(t.set_public_block([false; 4], [true; 4]).await.is_err());
+            let initial = t.encryption().await?;
+            t.set_encryption(&initial, ServerSideEncryption::Aes256, None, false)
+                .await?;
+            assert_eq!(
+                t.encryption()
+                    .await?
+                    .unwrap()
+                    .apply_server_side_encryption_by_default
+                    .unwrap()
+                    .sse_algorithm,
+                ServerSideEncryption::Aes256
+            );
+        }
         let policy = serde_json::json!({"Version":"2012-10-17","Statement":[{"Effect":"Deny","Principal":"*","Action":"s3:GetObject","Resource":format!("arn:aws:s3:::{}/*",t.bucket),"Condition":{"Bool":{"aws:SecureTransport":"false"}}}]});
         t.set_policy(&None, Some(policy.to_string())).await?;
         let current = t.policy().await?;

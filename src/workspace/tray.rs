@@ -72,7 +72,7 @@ impl Workspace {
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.deleting.is_some() {
             w.activate_window();
-            self.error("Wait for deletion to finish or stop it before quitting", cx);
+            self.warn("Wait for deletion to finish or stop it before quitting", cx);
             return false;
         }
         if self.jobs.iter().any(queue::Job::active) {
@@ -90,7 +90,7 @@ impl Workspace {
     pub(super) fn quit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.deleting.is_some() {
             w.activate_window();
-            self.error("Wait for deletion to finish or stop it before quitting", cx);
+            self.warn("Wait for deletion to finish or stop it before quitting", cx);
             return;
         }
         if !self.jobs.iter().any(queue::Job::active) {

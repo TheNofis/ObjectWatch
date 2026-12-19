@@ -278,7 +278,7 @@ impl Workspace {
                                         s.store_profile(remote, save_keys, side, target, cx);
                                     }
                                     Err(e) => {
-                                        *error.borrow_mut() = format!("{e}. {}", e.root_cause());
+                                        *error.borrow_mut() = error_message(&e);
                                         w.refresh();
                                     }
                                 }
@@ -288,7 +288,7 @@ impl Workspace {
                         Ok(())
                     });
                     if let Ok(Err(e)) = result {
-                        *error.borrow_mut() = format!("{e:#}");
+                        *error.borrow_mut() = error_message(&e);
                         w.refresh();
                         return false;
                     }
@@ -356,7 +356,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update(cx, |s, cx| {
-                    s.error(format!("Could not remove keychain entry: {e}"), cx)
+                    s.warn(format!("Could not remove keychain entry: {e}"), cx)
                 });
             }
         })
@@ -379,7 +379,7 @@ impl Workspace {
             {
                 let _ = this.update(cx, |s, cx| {
                     let msg = "Uncheck Save access keys to connect for this session.";
-                    s.error(format!("Keychain unavailable: {e}. {msg}"), cx)
+                    s.warn(format!("Keychain unavailable: {e}. {msg}"), cx)
                 });
                 return;
             }
@@ -479,7 +479,7 @@ impl Workspace {
     ) {
         let profile = &remote.profile;
         if !self.settings.profiles.contains(profile) {
-            return self.error("Connection changed. Open the location again", cx);
+            return self.warn("Connection changed. Open the location again", cx);
         }
         let (bucket, prefix) = target.unwrap_or_else(|| (profile.bucket.clone(), String::new()));
         if !bucket.is_empty() {

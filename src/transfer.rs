@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn cancelling_an_upload_cleans_up_uncommitted_parts() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-cancel-{}", uuid::Uuid::new_v4());
@@ -734,7 +734,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn s3_round_trip() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-test-{}", uuid::Uuid::new_v4());
@@ -772,7 +772,10 @@ mod tests {
             let target = remote.object(name)?;
             let url = target.link(Some(300), None).await?;
             let plain = target.link(None, None).await?;
-            assert!(plain.starts_with("http://127.0.0.1:19856/") && !plain.contains('?'));
+            assert!(
+                plain.starts_with(&format!("{}/", target.remote.profile.endpoint))
+                    && !plain.contains('?')
+            );
             let plain = target.link(None, Some("v+/=".into())).await?;
             assert!(plain.ends_with("?versionId=v%2B%2F%3D") && !plain.contains("X-Amz-"));
             assert!(target.link(Some(604801), None).await.is_err());
@@ -810,7 +813,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    #[ignore = "requires the local S3 test server (see README)"]
     async fn server_copy_multipart_and_cross_profile_move() -> Result<()> {
         let root = crate::storage::test_root().await?;
         let bucket = format!("ow-copy-{}", uuid::Uuid::new_v4());
@@ -838,7 +841,7 @@ mod tests {
         let mut copy = Transfer::new(base.clone(), item, base.clone());
         let mut alias = copy.clone();
         let mut profile = remote.profile.clone();
-        profile.endpoint = "http://localhost:19856".into();
+        profile.endpoint = profile.endpoint.replace("127.0.0.1", "localhost");
         alias.to = Location::S3(
             Arc::new(crate::storage::Remote {
                 profile,
