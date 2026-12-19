@@ -41,6 +41,11 @@ impl Job {
     pub(super) fn active(&self) -> bool {
         matches!(self.state, Status::Queued | Status::Running)
     }
+    pub(super) fn uses(&self, id: &str) -> bool {
+        [&self.task.from, &self.task.to]
+            .iter()
+            .any(|loc| matches!(loc, Location::S3(r,..) if r.profile.id == id))
+    }
     fn speed(&self) -> u64 {
         if self.state != Status::Running || self.paused() {
             return 0;
@@ -64,6 +69,14 @@ impl Workspace {
             self.notice = Some(("No changes to transfer".into(), false));
             cx.notify();
             return;
+        }
+        if self.quitting {
+            return;
+        }
+        if files.iter().flat_map(|f| [&f.from, &f.to]).any(|loc| {
+            matches!(loc, Location::S3(r, ..) if !self.remotes.get(&r.profile.id).is_some_and(|current| Arc::ptr_eq(r, current)))
+        }) {
+            return self.error("Connection changed. Select the files again", cx);
         }
         self.jobs.extend(files.into_iter().map(|task| Job {
             task,
@@ -102,7 +115,7 @@ impl Workspace {
         }
     }
 
-    fn pump(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn pump(&mut self, cx: &mut Context<Self>) {
         let running = self
             .jobs
             .iter()
@@ -121,12 +134,20 @@ impl Workspace {
             job.state = Status::Running;
             job.started = Instant::now();
             let progress = job.progress.clone();
+            let ticket = progress.clone();
             progress.limit.store(self.limit, Relaxed);
             let task = job.task.clone();
             self.task(
                 async move { task.run(&progress).await },
                 move |s, result, cx| {
-                    let job = &mut s.jobs[index];
+                    // Clearing history or forgetting a connection can shift other rows.
+                    let Some(job) = s
+                        .jobs
+                        .iter_mut()
+                        .find(|job| Arc::ptr_eq(&job.progress, &ticket))
+                    else {
+                        return;
+                    };
                     job.state = match result {
                         Ok(()) => Status::Complete,
                         Err(e) if e.is::<crate::transfer::Cancelled>() => Status::Cancelled,
@@ -538,6 +559,18 @@ impl Workspace {
                     })),
             )
             .child(div().flex_1())
+            .when(self.history && !indices.is_empty(), |el| {
+                el.child(
+                    Button::new("clear-history")
+                        .small()
+                        .ghost()
+                        .label("Clear history")
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.jobs.retain(|j| !j.done());
+                            cx.notify();
+                        })),
+                )
+            })
             .when(count > attention, |el| {
                 el.child(
                     Button::new("pause-all")

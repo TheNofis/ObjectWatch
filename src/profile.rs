@@ -27,7 +27,7 @@ pub enum Bookmark {
     },
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: String,
     pub name: String,
@@ -37,6 +37,8 @@ pub struct Profile {
     pub path_style: bool,
     pub aws_profile: String,
     pub stored_key: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_id: Option<String>,
     #[serde(default)]
     pub ask_for_keys: bool,
 }
@@ -154,7 +156,8 @@ impl Profile {
     }
 
     pub fn key_id(&self) -> String {
-        format!("objectwatch://{}/{}", self.id, self.endpoint)
+        let id = self.credential_id.as_ref().unwrap_or(&self.id);
+        format!("objectwatch://{id}/{}", self.endpoint)
     }
 
     pub async fn connect(&self, keys: Option<Keys>) -> Result<Client> {
@@ -299,6 +302,12 @@ mod tests {
         let json = r#"{"id":"id","name":"Old","endpoint":"","region":"","bucket":"","path_style":false,"aws_profile":"","stored_key":true}"#;
         let p: Profile = serde_json::from_str(json)?;
         assert!(p.stored_key && !p.ask_for_keys);
+        assert_eq!(p.key_id(), format!("objectwatch://{}/{}", p.id, p.endpoint));
+        let next = Profile {
+            credential_id: Some("new".into()),
+            ..p.clone()
+        };
+        assert_ne!(p.key_id(), next.key_id());
         Ok(())
     }
 

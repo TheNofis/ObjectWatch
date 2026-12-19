@@ -188,9 +188,18 @@ impl Workspace {
                         path_style: path_style.get(),
                         stored_key: remember.get() && (has_keys || original.stored_key),
                         ask_for_keys: has_keys && !remember.get(),
+                        // Keep the old credential intact until settings have been committed.
+                        credential_id: if remember.get() && has_keys {
+                            Some(uuid::Uuid::new_v4().to_string())
+                        } else if remember.get() {
+                            original.credential_id.clone()
+                        } else {
+                            None
+                        },
                     };
                     let result = weak.update(cx, |s, cx| -> Result<()> {
                         profile.validate()?;
+                        s.check_idle(&profile.id)?;
                         ensure!(
                             !s.settings.profiles.iter().any(|p| p.id != profile.id
                                 && p.name.eq_ignore_ascii_case(&profile.name)),
@@ -288,12 +297,20 @@ impl Workspace {
         });
     }
 
+    fn check_idle(&self, id: &str) -> Result<()> {
+        ensure!(
+            !self.jobs.iter().any(|job| job.active() && job.uses(id)),
+            "Finish or cancel this connection’s transfers before changing it"
+        );
+        Ok(())
+    }
+
     fn remove_profile(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let p = self.settings.profiles[i].clone();
         Self::confirm(
             "Remove connection?",
             format!(
-                "Forget {}, its bookmarks and saved sync pairs? Remote objects will stay in place.",
+                "Forget {}, its saved credentials, transfer history, bookmarks and sync pairs? Remote objects will stay in place.",
                 p.name
             ),
             "Remove",
@@ -301,10 +318,13 @@ impl Workspace {
             w,
             cx,
             move |s, _, cx| {
+                if let Err(e) = s.check_idle(&p.id) {
+                    return s.error(e, cx);
+                }
                 let mut next = s.settings.clone();
                 next.forget_profile(&p.id);
                 if s.save(next, cx) {
-                    s.disconnect(&p.id);
+                    s.disconnect(&p.id, cx);
                     if p.stored_key {
                         s.forget_key(p.key_id(), cx);
                     }
@@ -313,7 +333,9 @@ impl Workspace {
         );
     }
 
-    fn disconnect(&mut self, id: &str) {
+    fn disconnect(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.jobs.retain(|job| !job.uses(id));
+        self.pump(cx);
         self.remotes.remove(id);
         self.buckets.remove(id);
         let keep = |l: &Location| !matches!(l,Location::S3(r,..) if r.profile.id==id);
@@ -349,6 +371,7 @@ impl Workspace {
         target: Option<(String, String)>,
         cx: &mut Context<Self>,
     ) {
+        let staged = keys.is_some();
         let write = keys.map(|bytes| cx.write_credentials(&remote.profile.key_id(), "s3", &bytes));
         cx.spawn(async move |this, cx| {
             if let Some(write) = write
@@ -372,12 +395,20 @@ impl Workspace {
                 } else {
                     next.profiles.push(p.clone());
                 }
-                if s.save(next, cx) {
+                let idle = s.check_idle(&p.id);
+                if idle.is_ok() && s.save(next, cx) {
                     if let Some(key) = old_key {
                         s.forget_key(key, cx)
                     }
-                    s.disconnect(&p.id);
+                    s.disconnect(&p.id, cx);
                     s.show_remote(remote, side, target, cx);
+                } else {
+                    if let Err(e) = idle {
+                        s.error(e, cx);
+                    }
+                    if staged {
+                        s.forget_key(p.key_id(), cx);
+                    }
                 }
             });
         })
@@ -447,12 +478,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let profile = &remote.profile;
+        if !self.settings.profiles.contains(profile) {
+            return self.error("Connection changed. Open the location again", cx);
+        }
         let (bucket, prefix) = target.unwrap_or_else(|| (profile.bucket.clone(), String::new()));
         if !bucket.is_empty() {
             self.buckets
                 .insert(profile.id.clone(), vec![bucket.clone()]);
         }
-        self.remotes.insert(profile.id.clone(), remote.clone());
+        let remote = self
+            .remotes
+            .entry(profile.id.clone())
+            .or_insert(remote)
+            .clone();
         self.notice = None;
         self.navigate(side, Location::S3(remote, bucket, prefix), cx);
     }
