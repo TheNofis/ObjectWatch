@@ -189,19 +189,26 @@ impl Profile {
             );
             ensure!(!self.ask_for_keys, "Enter the access keys for this session");
             if !self.aws_profile.is_empty() {
-                // A named connection must not inherit unrelated environment credentials.
-                let credentials = aws_config::profile::ProfileFileCredentialsProvider::builder()
-                    .profile_name(&self.aws_profile)
-                    .build();
-                config = config
-                    .profile_name(&self.aws_profile)
-                    .credentials_provider(credentials);
+                config = config.profile_name(&self.aws_profile);
             }
         }
         let shared = config.load().await;
-        let mut s3 = aws_sdk_s3::config::Builder::from(&shared).force_path_style(self.path_style);
-        if shared.region().is_none() {
-            s3 = s3.region(Region::new("us-east-1"));
+        let region = shared
+            .region()
+            .cloned()
+            .unwrap_or_else(|| Region::new("us-east-1"));
+        let mut s3 = aws_sdk_s3::config::Builder::from(&shared)
+            .region(region.clone())
+            .force_path_style(self.path_style);
+        if !self.aws_profile.is_empty() {
+            // A named profile must override environment credentials and sign STS requests in the resolved region.
+            let provider =
+                aws_config::provider_config::ProviderConfig::default().with_region(Some(region));
+            let credentials = aws_config::profile::ProfileFileCredentialsProvider::builder()
+                .configure(&provider)
+                .profile_name(&self.aws_profile)
+                .build();
+            s3 = s3.credentials_provider(credentials);
         }
         if !self.endpoint.is_empty() {
             s3 = s3
@@ -246,6 +253,26 @@ mod tests {
                 &credentials,
                 "[spec]\naws_access_key_id = PROFILE_TEST\naws_secret_access_key = dummy\n",
             )?;
+            fs::write(
+                tmp.path().join("config"),
+                "[profile role]\nregion = eu-west-2\nsource_profile = spec\nrole_arn = arn:aws:iam::111111111111:role/Example\n",
+            )?;
+            let sts = std::net::TcpListener::bind("127.0.0.1:0")?;
+            let endpoint = format!("http://{}", sts.local_addr()?);
+            let request = std::thread::spawn(move || -> Result<String> {
+                use std::io::{BufRead, BufReader, Write};
+                let (mut stream, _) = sts.accept()?;
+                let mut reader = BufReader::new(&stream);
+                let mut headers = String::new();
+                while reader.read_line(&mut headers)? != 0 && !headers.ends_with("\r\n\r\n") {}
+                let body = "<AssumeRoleResponse><AssumeRoleResult><Credentials><AccessKeyId>ROLE_TEST</AccessKeyId><SecretAccessKey>dummy</SecretAccessKey><SessionToken>temporary</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials></AssumeRoleResult></AssumeRoleResponse>";
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )?;
+                Ok(headers)
+            });
             let result = std::process::Command::new(std::env::current_exe()?)
                 .args([
                     "--exact",
@@ -253,6 +280,10 @@ mod tests {
                 ])
                 .env("OBJECTWATCH_PROFILE_FIXTURE", "1")
                 .env("AWS_CONFIG_FILE", tmp.path().join("config"))
+                .env("AWS_ENDPOINT_URL_STS", endpoint)
+                .env("AWS_MAX_ATTEMPTS", "1")
+                .env_remove("AWS_REGION")
+                .env_remove("AWS_DEFAULT_REGION")
                 .env("AWS_SHARED_CREDENTIALS_FILE", credentials)
                 .env("AWS_ACCESS_KEY_ID", "ENV_TEST")
                 .env("AWS_SECRET_ACCESS_KEY", "dummy")
@@ -263,25 +294,25 @@ mod tests {
                 "{}",
                 String::from_utf8_lossy(&result.stdout)
             );
+            let headers = request.join().unwrap()?;
+            assert!(headers.contains("Credential=PROFILE_TEST/"));
+            assert!(headers.contains("/eu-west-2/sts/aws4_request"));
             return Ok(());
         }
-        let profile = Profile {
-            name: "Profile".into(),
-            aws_profile: "spec".into(),
-            region: "us-east-1".into(),
-            endpoint: "http://127.0.0.1:19856".into(),
-            path_style: true,
-            ..Profile::default()
-        };
-        let client = profile.connect(None).await?;
-        let remote = std::sync::Arc::new(crate::storage::Remote { client, profile });
-        let loc = crate::storage::Location::S3(remote, "sample".into(), String::new());
-        assert!(
-            loc.object("file")?
-                .link(Some(30), None)
-                .await?
-                .contains("X-Amz-Credential=PROFILE_TEST")
-        );
+        for (name, key) in [("spec", "PROFILE_TEST"), ("role", "ROLE_TEST")] {
+            let profile = Profile {
+                name: "Profile".into(),
+                aws_profile: name.into(),
+                endpoint: "http://127.0.0.1:19856".into(),
+                path_style: true,
+                ..Profile::default()
+            };
+            let client = profile.connect(None).await?;
+            let remote = std::sync::Arc::new(crate::storage::Remote { client, profile });
+            let loc = crate::storage::Location::S3(remote, "sample".into(), String::new());
+            let url = loc.object("file")?.link(Some(30), None).await?;
+            assert!(url.contains(&format!("X-Amz-Credential={key}")));
+        }
         Ok(())
     }
 

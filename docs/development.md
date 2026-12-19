@@ -71,4 +71,4 @@ To try the client against this server, use the same test keys and `http://127.0.
 
 ## Verification scope
 
-Linux tests covered the unit suite, Moto, a standalone MinIO server and interactive GPUI sessions under X11 and Wayland. The Windows GNU and Apple Silicon targets were type-checked from Linux. The macOS check used runtime shaders with GPUI's Metal source assembled separately. Neither cross-check built or launched a native desktop release. Live AWS accounts and interactive SSO were not exercised.
+Linux tests covered the unit suite, Moto, a standalone MinIO server and interactive GPUI sessions under X11 and Wayland. The Windows GNU and Apple Silicon targets were type-checked from Linux. The macOS check used runtime shaders with GPUI's Metal source assembled separately. Neither cross-check built or launched a native desktop release. Local STS and IAM Identity Center fixtures verified role assumption and an existing SSO token cache. Live AWS accounts and interactive SSO were not exercised.
