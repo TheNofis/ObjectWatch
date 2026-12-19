@@ -54,13 +54,19 @@ impl Workspace {
         let weak = cx.weak_entity();
         let title = title.into();
         let on_ok = Rc::new(on_ok);
-        w.open_alert_dialog(cx, move |d, _, _| {
+        w.open_alert_dialog(cx, move |d, w, _| {
             let weak = weak.clone();
             let on_ok = on_ok.clone();
             d.confirm()
                 .width(px(490.))
-                .title(title.clone())
-                .description(message.clone())
+                .title(text(title.clone()).text_ellipsis_middle())
+                .description(
+                    div()
+                        .id("confirmation")
+                        .max_h(w.viewport_size().height - px(235.))
+                        .overflow_y_scroll()
+                        .child(message.clone()),
+                )
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text(accept)
@@ -99,10 +105,17 @@ impl Workspace {
             let msg = error.borrow().clone();
             d.confirm()
                 .width(px(520.))
-                .title(title.clone())
+                .title(text(title.clone()).text_ellipsis_middle())
                 .child(field(label, &state))
                 .when(!msg.is_empty(), |el| {
-                    el.child(div().text_color(rgb(WARN)).child(msg))
+                    el.child(
+                        div()
+                            .id("prompt-error")
+                            .max_h(px(88.))
+                            .overflow_y_scroll()
+                            .text_color(rgb(WARN))
+                            .child(msg),
+                    )
                 })
                 .button_props(DialogButtonProps::default().ok_text(accept))
                 .on_ok(move |_, w, cx| {
@@ -184,15 +197,19 @@ impl Workspace {
     pub(super) fn recent(&self, w: &mut Window, cx: &mut Context<Self>) {
         let recent = self.recent.clone();
         let weak = cx.weak_entity();
-        w.open_dialog(cx, move |d, _, _| {
-            let mut list = v_flex().gap_1();
+        w.open_dialog(cx, move |d, w, _| {
+            let mut list = v_flex()
+                .id("recent-list")
+                .overflow_y_scroll()
+                .max_h(w.viewport_size().height - px(200.))
+                .gap_1();
             for (i, loc) in recent.iter().enumerate() {
                 let weak = weak.clone();
                 let loc = loc.clone();
                 list = list.child(
                     Button::new(("place", i))
                         .ghost()
-                        .label(loc.describe())
+                        .child(text(loc.describe()).text_ellipsis_middle())
                         .on_click(move |_, w, cx| {
                             w.close_dialog(cx);
                             let _ = weak.update(cx, |s, cx| s.navigate(s.active, loc.clone(), cx));
@@ -445,7 +462,7 @@ impl Workspace {
                 .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(hint));
             d.confirm()
                 .width(px(540.))
-                .title(format!("Share download · {}", target.remote.profile.name))
+                .title(text(format!("Share download · {}", target.remote.profile.name)).text_ellipsis_middle())
                 .child(body)
                 .when(error.get() && !plain, |el| {
                     el.child(text("Enter 1 to 10,080 whole minutes").text_color(rgb(WARN)))

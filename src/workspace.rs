@@ -523,7 +523,16 @@ impl Render for Workspace {
                             .bg(rgb(if error { 0x382625 } else { 0x26332c }))
                             .text_color(rgb(if error { WARN } else { 0x9fe0c0 }))
                             .child(icon(if error { I::TriangleAlert } else { I::Check }))
-                            .child(div().flex_1().text_size(px(13.)).child(msg))
+                            .child(
+                                div()
+                                    .id("notice-copy")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_h(px(66.))
+                                    .overflow_y_scroll()
+                                    .text_size(px(13.))
+                                    .child(msg),
+                            )
                             .child(tool("dismiss", I::X, "Dismiss").on_click(cx.listener(
                                 |s, _, _, cx| {
                                     s.notice = None;

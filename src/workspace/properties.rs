@@ -42,9 +42,9 @@ impl Workspace {
     ) {
         let state = cx.new(|cx| TextareaState::new(w, cx).default_value(content));
         w.open_alert_dialog(cx, move |d, w, _| {
-            d.title(title.clone())
+            d.title(text(title.clone()).text_ellipsis_middle())
                 .width(px(680.))
-                .description(description.clone())
+                .description(text(description.clone()).text_ellipsis_middle())
                 .child(
                     Textarea::new(&state)
                         .aria_label(title.clone())
@@ -222,7 +222,14 @@ impl Workspace {
             }
             d.width(px(648.))
                 .title(text(title.clone()).text_ellipsis_middle())
-                .child(div().text_color(rgb(SUB)).child(description.clone()))
+                .child(
+                    div()
+                        .id("property-details")
+                        .max_h(px(76.))
+                        .overflow_y_scroll()
+                        .text_color(rgb(SUB))
+                        .child(description.clone()),
+                )
                 .child(buttons)
         });
     }
@@ -465,7 +472,7 @@ impl Workspace {
             d.confirm()
                 .width(px(560.))
                 .title("Tags")
-                .description(target.uri())
+                .description(text(target.uri()).text_ellipsis_middle())
                 .child(div().pb_2().child(list))
                 .child(
                     Button::new("add-tag")

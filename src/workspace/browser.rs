@@ -761,6 +761,9 @@ impl Workspace {
                 empty = empty
                     .child(
                         div()
+                            .id(("list-error", side))
+                            .max_h(px(88.))
+                            .overflow_y_scroll()
                             .text_color(rgb(WARN))
                             .text_size(px(13.))
                             .child(err.clone()),

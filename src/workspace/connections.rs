@@ -120,13 +120,16 @@ impl Workspace {
                 .child(div().text_size(px(12.)).text_color(rgb(SUB)).child(hint));
             d.confirm()
                 .width(px(554.))
-                .title(if original.ask_for_keys && !original.name.is_empty() {
-                    format!("Connect to {}", original.name)
-                } else if edit.is_some() {
-                    "Edit connection".to_string()
-                } else {
-                    "Add connection".to_string()
-                })
+                .title(
+                    text(if original.ask_for_keys && !original.name.is_empty() {
+                        format!("Connect to {}", original.name)
+                    } else if edit.is_some() {
+                        "Edit connection".to_string()
+                    } else {
+                        "Add connection".to_string()
+                    })
+                    .text_ellipsis_middle(),
+                )
                 .child(body)
                 .when(!msg.is_empty(), |el| {
                     let feedback = div()
