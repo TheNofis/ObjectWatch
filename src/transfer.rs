@@ -17,6 +17,15 @@ use std::{
 use tempfile::NamedTempFile;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
+#[derive(Debug)]
+pub struct Cancelled;
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Cancelled")
+    }
+}
+impl std::error::Error for Cancelled {}
+
 #[derive(Default)]
 pub struct Progress {
     pub bytes: AtomicU64,
@@ -30,7 +39,7 @@ impl Progress {
         while self.paused.load(Relaxed) && !self.cancelled.load(Relaxed) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        ensure!(!self.cancelled.load(Relaxed), "Cancelled");
+        ensure!(!self.cancelled.load(Relaxed), Cancelled);
         Ok(())
     }
 
@@ -203,6 +212,14 @@ impl Transfer {
         }
     }
 
+    async fn check_local_source(&self) -> Result<()> {
+        if let Location::Local(dir) = &self.from {
+            let meta = tokio::fs::symlink_metadata(dir.join(&self.item.name)).await?;
+            self.item.check_local(&meta)?;
+        }
+        Ok(())
+    }
+
     async fn check_destination(&self) -> Result<()> {
         let current = match &self.to {
             Location::Local(dir) => match tokio::fs::symlink_metadata(dir.join(&self.name)).await {
@@ -264,6 +281,29 @@ impl Transfer {
             !self.from.same_folder(&self.to) || self.item.name != self.name,
             "Source and destination are identical"
         );
+        if let Location::S3(_, bucket, prefix) = &self.from
+            && self.item.kind == Kind::File
+        {
+            ensure!(
+                self.item.etag.is_some(),
+                "Cannot check the source without an ETag"
+            );
+            // Two different endpoints can address the same underlying bucket.
+            if self.move_source
+                && let Location::S3(_, other, path) = &self.to
+                && bucket == other
+                && prefix == path
+                && self.item.name == self.name
+                && self
+                    .replace
+                    .as_ref()
+                    .is_some_and(|e| self.item.etag == e.etag)
+            {
+                bail!(
+                    "These connections may point to the same object. Copy to a different key first"
+                )
+            }
+        }
         progress.ready().await?;
         if self.item.kind == Kind::Folder {
             match &self.to {
@@ -305,6 +345,7 @@ impl Transfer {
                 out.sync_all().await?;
                 drop(out);
                 progress.ready().await?;
+                self.check_local_source().await?;
                 if self.replace.is_some() {
                     self.check_destination().await?;
                     temp.persist(dest)?;
@@ -415,11 +456,14 @@ impl Transfer {
             let mut input = self.input().await?;
             let mut buf = vec![0; size as usize];
             read_part(&mut input, &mut buf, progress, true).await?;
+            let tags = self.source_tags(&input.headers).await?;
+            progress.ready().await?;
+            self.check_local_source().await?;
             client
                 .put_object()
                 .bucket(bucket)
                 .key(&key)
-                .set_tagging(self.source_tags(&input.headers).await?)
+                .set_tagging(tags)
                 .set_content_type(input.headers.content_type)
                 .set_metadata(input.headers.metadata)
                 .set_content_encoding(input.headers.encoding)
@@ -550,6 +594,7 @@ impl Transfer {
                 remaining -= len;
             }
             progress.ready().await?;
+            self.check_local_source().await?;
             client
                 .complete_multipart_upload()
                 .bucket(bucket)
@@ -626,9 +671,65 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(150)).await;
             progress.cancelled.store(true, Relaxed);
         });
-        assert!(r.is_err());
+        assert!(r.unwrap_err().is::<Cancelled>());
+        assert_eq!(fs::read(&dest)?, b"original");
+
+        let progress = Progress::default();
+        progress.limit.store(8192, Relaxed);
+        let (r, ()) = tokio::join!(job.run(&progress), async {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let file = fs::File::options()
+                .write(true)
+                .open(temp.path().join("source/item"))
+                .unwrap();
+            file.set_modified(std::time::SystemTime::now() + Duration::from_secs(3))
+                .unwrap();
+        });
+        assert!(r.unwrap_err().to_string().contains("File changed"));
         assert_eq!(fs::read(dest)?, b"original");
         assert_eq!(fs::read_dir(temp.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    async fn cancelling_an_upload_cleans_up_uncommitted_parts() -> Result<()> {
+        let root = crate::storage::test_root().await?;
+        let bucket = format!("ow-cancel-{}", uuid::Uuid::new_v4());
+        root.create(&bucket).await?;
+        let target = root.child(&bucket)?;
+        let Location::S3(remote, ..) = &target else {
+            unreachable!()
+        };
+        let temp = tempfile::tempdir()?;
+        fs::File::create(temp.path().join("large"))?.set_len(9_000_000)?;
+        let source = Location::Local(temp.path().into());
+        let item = source.list().await?.remove(0);
+        let upload = Transfer::new(source, item, target.clone());
+        let progress = Progress::default();
+        progress.limit.store(1_000_000, Relaxed);
+        let uploads = || {
+            remote
+                .client
+                .list_multipart_uploads()
+                .bucket(&bucket)
+                .send()
+        };
+        let (result, cancelled) = tokio::join!(upload.run(&progress), async {
+            for _ in 0..100 {
+                if !uploads().await?.uploads().is_empty() {
+                    progress.cancelled.store(true, Relaxed);
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            bail!("No upload in progress")
+        });
+        cancelled?;
+        assert!(result.unwrap_err().is::<Cancelled>());
+        assert!(uploads().await?.uploads().is_empty());
+        assert!(target.list().await?.is_empty());
+        remote.client.delete_bucket().bucket(bucket).send().await?;
         Ok(())
     }
 
@@ -735,6 +836,28 @@ mod tests {
             .await?;
         let item = base.list().await?.remove(0);
         let mut copy = Transfer::new(base.clone(), item, base.clone());
+        let mut alias = copy.clone();
+        let mut profile = remote.profile.clone();
+        profile.endpoint = "http://localhost:19856".into();
+        alias.to = Location::S3(
+            Arc::new(crate::storage::Remote {
+                profile,
+                client: client.clone(),
+            }),
+            bucket.clone(),
+            String::new(),
+        );
+        alias.move_source = true;
+        alias.replace = Some(alias.item.clone());
+        assert!(
+            alias
+                .run(&Progress::default())
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("same object")
+        );
+
         copy.name = "server.bin".into();
         copy.run(&Progress::default()).await?;
         assert!(

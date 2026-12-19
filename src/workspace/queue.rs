@@ -17,6 +17,7 @@ pub(super) struct Job {
     state: Status,
     pub(super) progress: Arc<Progress>,
     started: Instant,
+    paused_at: Option<Instant>,
 }
 
 impl Job {
@@ -24,7 +25,18 @@ impl Job {
         matches!(self.state, Status::Complete | Status::Cancelled)
     }
     fn paused(&self) -> bool {
-        self.progress.paused.load(Relaxed)
+        self.paused_at.is_some()
+    }
+    fn set_paused(&mut self, pause: bool) {
+        if pause == self.paused() {
+            return;
+        }
+        if pause {
+            self.paused_at = Some(Instant::now());
+        } else if let Some(at) = self.paused_at.take() {
+            self.started += at.elapsed();
+        }
+        self.progress.paused.store(pause, Relaxed);
     }
     pub(super) fn active(&self) -> bool {
         matches!(self.state, Status::Queued | Status::Running)
@@ -58,6 +70,7 @@ impl Workspace {
             state: Status::Queued,
             progress: Arc::default(),
             started: Instant::now(),
+            paused_at: None,
         }));
         self.start(cx);
     }
@@ -116,7 +129,7 @@ impl Workspace {
                     let job = &mut s.jobs[index];
                     job.state = match result {
                         Ok(()) => Status::Complete,
-                        Err(_) if job.progress.cancelled.load(Relaxed) => Status::Cancelled,
+                        Err(e) if e.is::<crate::transfer::Cancelled>() => Status::Cancelled,
                         Err(e) if e.is::<Conflict>() => {
                             job.task.replace = Some(e.downcast::<Conflict>().unwrap().0);
                             Status::Conflict
@@ -247,16 +260,13 @@ impl Workspace {
 
     pub(super) fn toggle(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         let all_paused = self.jobs.iter().filter(|v| v.active()).all(Job::paused);
-        for (i, job) in self.jobs.iter().enumerate() {
+        for (i, job) in self.jobs.iter_mut().enumerate() {
             if index.is_none_or(|v| v == i) && job.active() {
-                job.progress.paused.store(
-                    if index.is_some() {
-                        !job.paused()
-                    } else {
-                        !all_paused
-                    },
-                    Relaxed,
-                );
+                job.set_paused(if index.is_some() {
+                    !job.paused()
+                } else {
+                    !all_paused
+                });
             }
         }
         self.pump(cx);
@@ -290,6 +300,7 @@ impl Workspace {
         }
         job.state = Status::Queued;
         job.progress = Arc::default();
+        job.paused_at = None;
         self.start(cx);
     }
 
@@ -467,6 +478,7 @@ impl Workspace {
 
     pub(super) fn queue(&self, compact: bool, short: bool, cx: &Context<Self>) -> impl IntoElement {
         let mut running = 0;
+        let mut paused_count = 0;
         let mut queued = 0;
         let mut attention = 0;
         let mut up = 0;
@@ -477,6 +489,7 @@ impl Workspace {
                 indices.push(i)
             }
             match j.state {
+                _ if j.active() && j.paused() => paused_count += 1,
                 Status::Running => {
                     running += 1;
                     match j.action() {
@@ -490,8 +503,8 @@ impl Workspace {
                 _ => (),
             }
         }
-        let count = running + queued + attention;
-        let paused = self.jobs.iter().filter(|j| j.active()).all(Job::paused);
+        let count = running + queued + paused_count + attention;
+        let paused = running + queued == 0;
         let width = if compact { 106. } else { 155. };
         let tabs = h_flex()
             .h(px(49.))
@@ -525,7 +538,7 @@ impl Workspace {
                     })),
             )
             .child(div().flex_1())
-            .when(running + queued > 0, |el| {
+            .when(count > attention, |el| {
                 el.child(
                     Button::new("pause-all")
                         .small()
@@ -585,6 +598,9 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(text(format!("{queued} queued")))
+            .when(paused_count > 0, |el| {
+                el.child(text(format!("{paused_count} paused")))
+            })
             .when(attention > 0, |el| {
                 el.child(text(format!("{attention} need attention")).text_color(rgb(WARN)))
             })
