@@ -14,6 +14,7 @@ gpui-component = "1"
 gpui-kit-assets = "1"
 gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
 jiff = "1"
+mime_guess = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

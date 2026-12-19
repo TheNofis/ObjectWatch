@@ -4921,6 +4921,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui_platform",
  "jiff 1.1.1",
+ "mime_guess",
  "serde",
  "serde_json",
  "tempfile",
