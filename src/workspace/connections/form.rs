@@ -2,6 +2,7 @@ use super::*;
 use gpui_component::{
     input::InputState,
     radio::{Radio, RadioGroup},
+    scroll::ScrollableElement,
 };
 
 type Field = Entity<InputState>;
@@ -12,7 +13,7 @@ pub(super) struct Form {
     pub error: RefCell<String>,
     challenge: RefCell<Option<UnknownHost>>,
     verified: Rc<Cell<bool>>,
-    protocol: Rc<Cell<usize>>,
+    protocol: Cell<usize>,
     implicit: Rc<Cell<bool>>,
     key_auth: Rc<Cell<bool>>,
     remember: Rc<Cell<bool>>,
@@ -47,12 +48,12 @@ impl Form {
             error: RefCell::default(),
             challenge: RefCell::default(),
             verified: Rc::default(),
-            protocol: Rc::new(Cell::new(match kind {
+            protocol: Cell::new(match kind {
                 None => 0,
                 Some(Protocol::Sftp) => 1,
                 Some(Protocol::Ftps | Protocol::ImplicitFtps) => 2,
                 Some(Protocol::Ftp) => 3,
-            })),
+            }),
             implicit: Rc::new(Cell::new(kind == Some(Protocol::ImplicitFtps))),
             key_auth: Rc::new(Cell::new(!key.is_empty())),
             remember: Rc::new(Cell::new(original.stored_key || original.id.is_empty())),
@@ -172,7 +173,96 @@ impl Form {
         .detach();
     }
 
+    fn protocol_picker(self: &Rc<Self>) -> RadioGroup {
+        let locked = !self.original.id.is_empty() || self.pending.get();
+        let form = self.clone();
+        let selected = self.protocol.get();
+        let choices = [
+            (I::Cloud, "S3", "Object storage", SUB),
+            (I::SquareTerminal, "SFTP", "Over SSH", 0xa7bce1),
+            (I::ShieldCheck, "FTPS", "Over TLS", MINT),
+            (I::LockOpen, "FTP", "Unencrypted", WARN),
+        ];
+        let options = choices
+            .into_iter()
+            .enumerate()
+            .map(|(i, (symbol, name, detail, color))| {
+                let active = i == selected;
+                let icon =
+                    icon(symbol)
+                        .size(px(19.))
+                        .text_color(rgb(if active { AMBER } else { color }));
+                Radio::new(name)
+                    .accessibility_label(format!("{name}, {detail}"))
+                    .flex_1()
+                    .min_w_0()
+                    .flex_row_reverse()
+                    .gap_x_0()
+                    .px(px(10.))
+                    .py_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(LINE))
+                    .bg(rgb(PANEL))
+                    .when(active, |el| {
+                        el.border_color(rgb(AMBER))
+                            .bg(rgb(0x393127))
+                            .text_color(rgb(AMBER))
+                    })
+                    .when(locked && !active, |el| el.opacity(0.55))
+                    .when(!locked && !active, |el| {
+                        el.cursor_pointer().hover(|el| el.bg(rgb(HOVER)))
+                    })
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(icon)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .text_size(px(12.))
+                            .text_color(rgb(SUB))
+                            .child(detail),
+                    )
+            });
+
+        RadioGroup::horizontal("protocol")
+            .ml_1()
+            .mr_3()
+            .mt_2()
+            .flex_shrink_0()
+            .flex_nowrap()
+            .disabled(locked)
+            .selected_index(Some(selected))
+            .children(options)
+            .on_change(move |i, w, _| {
+                form.protocol.set(*i);
+                form.error.borrow_mut().clear();
+                w.refresh();
+            })
+    }
+
     pub fn body(self: &Rc<Self>) -> Div {
+        v_flex()
+            .ml(-px(4.))
+            .mr(-px(12.))
+            .gap_3()
+            .when(!self.verifying(), |el| el.child(self.protocol_picker()))
+            .child(
+                self.fields()
+                    .min_h_0()
+                    .pl_1()
+                    .pr_3()
+                    .overflow_y_scrollbar()
+                    .id(("connection-fields", self.protocol.get())),
+            )
+    }
+
+    fn fields(self: &Rc<Self>) -> Div {
         if let Some(key) = self.challenge.borrow().as_ref() {
             return v_flex().gap_3()
                 .child(text(format!("{}:{}", key.host, key.port)).text_ellipsis_middle())
@@ -180,20 +270,7 @@ impl Form {
                 .child(div().text_size(px(14.)).text_color(rgb(INK)).child(key.fingerprint.clone()))
                 .child(check("verify-key", "I verified the server fingerprint", &self.verified));
         }
-        let index = self.protocol.clone();
-        let mut body = v_flex().gap_3().child(
-            RadioGroup::horizontal("protocol")
-                .child(Radio::new("s3").label("S3"))
-                .child(Radio::new("sftp").label("SFTP"))
-                .child(Radio::new("ftps").label("FTPS"))
-                .child(Radio::new("ftp").label("FTP"))
-                .disabled(!self.original.id.is_empty() || self.pending.get())
-                .selected_index(Some(index.get()))
-                .on_change(move |i, w, _| {
-                    index.set(*i);
-                    w.refresh()
-                }),
-        );
+        let mut body = v_flex().gap_3();
         if let Some(protocol) = self.kind() {
             let key = protocol == Protocol::Sftp && self.key_auth.get();
             let port = match protocol {

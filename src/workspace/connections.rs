@@ -130,11 +130,7 @@ impl Workspace {
             let msg = form.error.borrow().clone();
             let verifying = form.verifying();
             let available = if msg.is_empty() { 218. } else { 290. };
-            let body = v_flex()
-                .id("connection-fields")
-                .overflow_y_scroll()
-                .max_h(w.viewport_size().height - px(available))
-                .child(form.body());
+            let body = form.body().max_h(w.viewport_size().height - px(available));
             d.confirm()
                 .width(px(554.))
                 .title(
@@ -153,6 +149,7 @@ impl Workspace {
                 .when(!msg.is_empty(), |el| {
                     let feedback = div()
                         .id("connection-error")
+                        .mt_2()
                         .overflow_y_scroll()
                         .max_h(px(64.));
                     el.child(feedback.text_size(px(13.)).text_color(rgb(WARN)).child(msg))
