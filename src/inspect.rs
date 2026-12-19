@@ -2,7 +2,9 @@ use crate::storage::{Entry, Kind, Location, Remote, validate_name};
 use anyhow::{Context, Result, ensure};
 use aws_sdk_s3::{
     error::ProvideErrorMetadata,
-    types::{Tag, Tagging},
+    types::{
+        ArchiveStatus, GlacierJobParameters, RestoreRequest, StorageClass, Tag, Tagging, Tier,
+    },
 };
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::io::AsyncReadExt;
@@ -16,7 +18,81 @@ pub struct Target {
     pub key: String,
 }
 
+#[derive(Clone, PartialEq)]
+pub struct Archive {
+    pub class: StorageClass,
+    pub status: Option<ArchiveStatus>,
+    pub size: u64,
+    etag: String,
+    version: Option<String>,
+}
+
+impl Archive {
+    pub fn request(&self, days: i32, tier: Tier) -> Result<RestoreRequest> {
+        if tier == Tier::Expedited {
+            ensure!(
+                self.class != StorageClass::DeepArchive
+                    && self.status != Some(ArchiveStatus::DeepArchiveAccess),
+                "Expedited retrieval is unavailable for Deep Archive"
+            );
+        }
+        let temporary = self.class != StorageClass::IntelligentTiering;
+        ensure!(!temporary || days > 0, "Enter a positive number of days");
+        Ok(RestoreRequest::builder()
+            .set_days(temporary.then_some(days))
+            .glacier_job_parameters(GlacierJobParameters::builder().tier(tier).build()?)
+            .build())
+    }
+}
+
 impl Target {
+    pub async fn archive(&self) -> Result<Archive> {
+        let head = self
+            .remote
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(&self.key)
+            .send()
+            .await?;
+        if let Some(state) = head.restore() {
+            if state.contains("ongoing-request=\"true\"") {
+                anyhow::bail!("Retrieval already in progress. Check Metadata for updates.")
+            }
+            anyhow::bail!("A restored copy is already available. {state}");
+        }
+        let class = head.storage_class.unwrap_or(StorageClass::Standard);
+        ensure!(
+            matches!(class, StorageClass::DeepArchive | StorageClass::Glacier)
+                || (class == StorageClass::IntelligentTiering && head.archive_status.is_some()),
+            "This object is not in an archive tier. You can download it directly."
+        );
+        Ok(Archive {
+            class,
+            status: head.archive_status,
+            version: head.version_id,
+            etag: head.e_tag.context("Missing archive ETag")?,
+            size: head.content_length.unwrap_or_default().max(0) as u64,
+        })
+    }
+
+    pub async fn retrieve(&self, before: &Archive, request: RestoreRequest) -> Result<()> {
+        ensure!(
+            self.archive().await? == *before,
+            "The archive changed. Review it again."
+        );
+        self.remote
+            .client
+            .restore_object()
+            .bucket(&self.bucket)
+            .key(&self.key)
+            .set_version_id(before.version.clone())
+            .restore_request(request)
+            .send()
+            .await?;
+        Ok(())
+    }
+
     pub fn uri(&self) -> String {
         format!("s3://{}/{}", self.bucket, self.key)
     }
@@ -80,6 +156,7 @@ impl Target {
             ("Language", head.content_language()),
             ("Expires", head.expires_string()),
             ("Website redirect", head.website_redirect_location()),
+            ("Archive tier", head.archive_status().map(|s| s.as_str())),
             ("Archive restore", head.restore()),
             ("Replication", head.replication_status().map(|s| s.as_str())),
             ("Lock mode", head.object_lock_mode().map(|s| s.as_str())),
@@ -288,6 +365,24 @@ impl Location {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archive_retrieval_respects_tier_and_duration() -> Result<()> {
+        let mut a = Archive {
+            class: StorageClass::DeepArchive,
+            status: None,
+            size: 0,
+            version: None,
+            etag: "test".into(),
+        };
+        assert!(a.request(1, Tier::Expedited).is_err());
+        assert!(a.request(-1, Tier::Standard).is_err());
+        assert_eq!(a.request(3, Tier::Bulk)?.days, Some(3));
+        a.class = StorageClass::IntelligentTiering;
+        a.status = Some(ArchiveStatus::ArchiveAccess);
+        assert!(a.request(2, Tier::Standard)?.days.is_none());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn preview_stops_at_a_character_boundary_and_rejects_binary() -> Result<()> {
         let temp = tempfile::tempdir()?;
@@ -329,6 +424,7 @@ mod tests {
                     .body(aws_sdk_s3::primitives::ByteStream::from_static(b"preview"))
                     .send()
                     .await?;
+                assert!(target.archive().await.is_err());
                 let rows = target.metadata().await?;
                 assert!(rows.contains(&("x-amz-meta-author".into(), "OW".into())));
                 let item = folder.list().await?.remove(0);
@@ -342,6 +438,27 @@ mod tests {
             assert!(target.set_tags(&empty, empty.clone()).await.is_err());
             target.set_tags(&tags, empty.clone()).await?;
             assert_eq!(target.tags().await?, empty);
+        }
+        if !crate::storage::minio_fixture() {
+            remote
+                .client
+                .put_object()
+                .bucket(&bucket)
+                .key(&target.key)
+                .storage_class(StorageClass::Glacier)
+                .body(aws_sdk_s3::primitives::ByteStream::from_static(b"frozen"))
+                .send()
+                .await?;
+            let a = target.archive().await?;
+            assert_eq!(a.size, 6);
+            target.retrieve(&a, a.request(3, Tier::Standard)?).await?;
+            assert!(
+                target
+                    .metadata()
+                    .await?
+                    .iter()
+                    .any(|(k, _)| k == "Archive restore")
+            );
         }
         folder.remove(&folder.list().await?[0]).await?;
         remote.client.delete_bucket().bucket(bucket).send().await?;

@@ -194,7 +194,10 @@ impl Workspace {
                         ),
                     ]
                 } else {
-                    &[("Object", &["Metadata", "Tags", "Access list", "Versions"])]
+                    &[
+                        ("Object", &["Metadata", "Tags", "Access list", "Versions"]),
+                        ("Storage", &["Retrieve archive"]),
+                    ]
                 };
                 for &(label, actions) in groups {
                     let mut group = h_flex().w_full().items_center().pt_2().gap_2().child(
@@ -227,6 +230,13 @@ impl Workspace {
     fn inspect(&mut self, action: &'static str, t: Target, w: &mut Window, cx: &mut Context<Self>) {
         let uri = t.uri();
         match action {
+            "Retrieve archive" => self.load_dialog(
+                "Checking archive status…",
+                async move { Ok((t.archive().await?, t)) },
+                |_, (archive, t), w, cx| Self::archive_dialog(t, archive, w, cx),
+                w,
+                cx,
+            ),
             "Tags" => self.load_dialog(
                 "Loading tags…",
                 async move { Ok((t.tags().await?, t)) },
@@ -313,6 +323,86 @@ impl Workspace {
                 cx,
             ),
         }
+    }
+
+    fn archive_dialog(
+        t: Target,
+        archive: crate::inspect::Archive,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use aws_sdk_s3::types::{ArchiveStatus, StorageClass, Tier};
+        use gpui_component::radio::{Radio, RadioGroup};
+        use std::cell::Cell;
+        let temporary = archive.class != StorageClass::IntelligentTiering;
+        let expedited = archive.class != StorageClass::DeepArchive
+            && archive.status != Some(ArchiveStatus::DeepArchiveAccess);
+        let days = input("1", "Days", false, w, cx);
+        let tier = Rc::new(Cell::new(0));
+        let error = Rc::new(RefCell::new(String::new()));
+        let weak = cx.weak_entity();
+        w.open_alert_dialog(cx, move |d, _, _| {
+            let (weak, t, a) = (weak.clone(), t.clone(), archive.clone());
+            let (days, tier, error) = (days.clone(), tier.clone(), error.clone());
+            let selected = tier.get();
+            let choices = RadioGroup::horizontal("retrieval")
+                .child(Radio::new("standard").label("Standard"))
+                .child(Radio::new("bulk").label("Bulk"))
+                .when(expedited, |el| el.child(Radio::new("expedited").label("Expedited")))
+                .selected_index(Some(selected))
+                .on_change(move |i, w, _| {
+                    tier.set(*i);
+                    w.refresh()
+                });
+            let msg = error.borrow().clone();
+            let body = v_flex()
+                .gap_3()
+                .child(text(t.uri()).text_ellipsis_middle())
+                .child(text(format!("{} · {}", a.class.as_str(), bytes(a.size))).text_color(rgb(SUB)))
+                .child(choices)
+                .when(temporary, |el| el.child(super::dialogs::field("Keep a temporary copy for this many days", &days)))
+                .when(!temporary, |el| el.child("The object will return to the frequent access tier."))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(rgb(WARN))
+                        .child("Your provider may charge for retrieval and storage. Check Metadata for the restore status."),
+                )
+                .when(!msg.is_empty(), |el| el.child(text(msg).text_color(rgb(WARN))));
+            d.confirm()
+                .width(px(550.))
+                .title("Retrieve archived object")
+                .child(body)
+                .button_props(DialogButtonProps::default().ok_text("Request retrieval"))
+                .on_ok(move |_, w, cx| {
+                    let tier = match selected {
+                        1 => Tier::Bulk,
+                        2 => Tier::Expedited,
+                        _ => Tier::Standard,
+                    };
+                    let duration = days.read(cx).value().trim().parse().unwrap_or_default();
+                    let request = match a.request(duration, tier) {
+                        Ok(req) => req,
+                        Err(err) => {
+                            *error.borrow_mut() = err.to_string();
+                            w.refresh();
+                            return false;
+                        }
+                    };
+                    let (t, a) = (t.clone(), a.clone());
+                    let _ = weak.update(cx, |s, cx| {
+                        s.task(
+                            async move { t.retrieve(&a, request).await },
+                            |s, result, cx| match result {
+                                Ok(()) => s.notice = Some(("Retrieval requested. Check Metadata for the restore status.".into(), false)),
+                                Err(e) => s.error(e, cx),
+                            },
+                            cx,
+                        )
+                    });
+                    true
+                })
+        });
     }
 
     fn tag_dialog(target: Target, tags: Tags, w: &mut Window, cx: &mut Context<Self>) {
