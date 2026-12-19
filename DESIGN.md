@@ -45,15 +45,15 @@ components:
     backgroundColor: "{colors.amber}"
     textColor: "{colors.on-amber}"
     rounded: "{rounded.control}"
-    height: "24px"
-    padding: "0px 8px"
+    height: "32px"
+    padding: "0px 10px"
   button-primary-hover: {backgroundColor: "{colors.amber-hover}"}
   button-primary-active: {backgroundColor: "{colors.amber-active}"}
-  button-ghost: {rounded: "{rounded.control}", height: "24px", padding: "0px 8px"}
+  button-ghost: {rounded: "{rounded.control}", height: "32px", padding: "0px 10px"}
   button-default: {rounded: "{rounded.control}", height: "24px", padding: "0px 8px"}
   button-danger: {rounded: "{rounded.control}", height: "32px", padding: "0px 10px"}
   input: {textColor: "{colors.ink}", rounded: "{rounded.control}", height: "32px"}
-  bucket-open: {backgroundColor: "{colors.bucket}", textColor: "{colors.amber}", rounded: "{rounded.control}", height: "35px"}
+  bucket-open: {backgroundColor: "{colors.bucket}", textColor: "{colors.amber}", rounded: "{rounded.control}", height: "32px"}
   file-row: {backgroundColor: "{colors.graphite}", textColor: "{colors.ink}", typography: "{typography.body}", height: "36px"}
   file-row-hover: {backgroundColor: "{colors.hover}"}
   file-row-selected: {backgroundColor: "{colors.selection}", textColor: "{colors.selected-name}"}
@@ -81,7 +81,7 @@ The native GPUI workspace keeps both locations in view. Warm white names stand o
 
 ## Colors
 
-**Signal amber** marks the primary command, focus ring, active pane edge, open buckets and progress. **Coral** accompanies warnings and failures. A **mint** check identifies a connected profile.
+**Signal amber** marks the primary command, keyboard focus, active pane edge, selected tab and running transfers. **Coral** accompanies warnings and failures. A **mint** check identifies a connected profile or a completed transfer.
 
 **Graphite** sits behind filenames. Lighter bands distinguish the sidebar, toolbar, column headings and totals. Use warm **ink** for names, **secondary** for metadata and **muted** for group labels and empty states.
 
@@ -97,8 +97,8 @@ GPUI resolves `.SystemUIFont` on each desktop. Use the bold brand size for Objec
 
 The [Linux workspace](docs/workspace.png) opens at 1440 × 900 with a minimum of 860 × 560. A 54px action bar spans the window. A collapsible sidebar (226px) sits beside the two panes. The queue spans both panes below their summaries.
 
-- Below 1150px wide, narrow the sidebar to 186px, hide Modified, Speed and ETA, and keep Route, Status and Progress.
-- Below 730px tall, reduce a populated queue from 323px to 200px. An empty queue uses 164px and a collapsed queue uses 50px.
+- Below 1150px wide, narrow the sidebar to 186px, reduce the brand to 15px and hide the destination label, Modified, Speed and ETA. Keep Route, Status and Progress.
+- Below 730px tall, reduce a populated queue from 323px to 200px. An empty tab uses 96px for the tab strip and a hint. A collapsed queue uses 50px.
 - Match each header to its rows. Inset file columns by 18px and queue columns by 16px. Leave 8px between file icons and names, and 4px between small button icons and labels.
 
 ## Elevation & Depth
@@ -111,9 +111,11 @@ Keep table rows square and full width. Round buttons, inputs and sidebar targets
 
 ## Components
 
-- **Actions** pair Upload, Download or Copy with an arrow toward the destination. Use small ghost buttons for adjacent commands and bordered buttons for queue actions. Give icon tools a tooltip and an accessible name.
-- **Navigation** indents buckets under their connection and highlights buckets open in either pane. Shorten paths at the start and filenames in the middle to preserve their endings.
-- **Transfers** show a percentage beside the bar. Keep progress below 100% until completion. For a conflict or failure, show a warning icon and text, then replace the bar with Resolve or Details.
+- **Actions** pair Upload, Download or Copy with an arrow toward the destination. Show the destination tab name beside the button when space allows. Keep the full path in the tooltip and accessible name. Use 32px toolbar commands and 24px icon tools.
+- **Navigation** keeps sidebar rows at 35px and indented buckets at 32px. Scroll the list above Sync jobs and Settings. Highlight the active bookmark and buckets open in either pane. Emphasize the current folder and underline the source path with a 2px amber rule.
+- **File lists** shorten paths at the start and filenames in the middle to preserve their endings. Show a byte total only for selections made entirely of files.
+- **Transfers** keep both route endpoints visible and show the original paths on hover. Use neutral bars for queued or paused transfers and mint for completed jobs. Keep progress below 100% until completion. For a conflict or failure, show a warning icon and text, then replace the bar with Resolve or Details.
+- **Protocol selection** in [Add connection](docs/add-connection.png) stays above the scrolling fields. Give each option an icon, a name and a short description. Mark the selection with a check and an amber border. Keep the plain-text warning visible when switching to FTP.
 - **Fields and dialogs** put labels above inputs and use amber focus rings. In delete confirmations, keep the warning and buttons visible while the source and selected file name wrap and scroll inside the dialog.
 
 ## Do's and Don'ts
