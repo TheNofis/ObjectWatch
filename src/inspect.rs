@@ -21,6 +21,36 @@ impl Target {
         format!("s3://{}/{}", self.bucket, self.key)
     }
 
+    pub async fn link(&self, expiry: Option<u64>, version: Option<String>) -> Result<String> {
+        use aws_sdk_s3::presigning::PresigningConfig;
+        use std::time::Duration;
+        ensure!(!self.key.is_empty(), "Choose one remote file to share");
+        let seconds = expiry.unwrap_or(60);
+        ensure!(
+            (1..=604800).contains(&seconds),
+            "Choose a duration of at most 7 days"
+        );
+        let req = self
+            .remote
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(&self.key)
+            .set_version_id(version.clone())
+            .presigned(PresigningConfig::expires_in(Duration::from_secs(seconds))?)
+            .await?;
+        if expiry.is_some() {
+            return Ok(req.uri().to_string());
+        }
+        // Keep the SDK's endpoint and path, discarding all signing parameters.
+        let mut url = url::Url::parse(req.uri())?;
+        url.set_query(None);
+        if let Some(id) = version {
+            url.query_pairs_mut().append_pair("versionId", &id);
+        }
+        Ok(url.into())
+    }
+
     pub async fn metadata(&self) -> Result<Vec<(String, String)>> {
         let head = self
             .remote
@@ -193,6 +223,19 @@ impl Target {
 pub const PREVIEW_LIMIT: u64 = 64 * 1024;
 
 impl Location {
+    pub fn object(&self, name: &str) -> Result<Target> {
+        let Location::S3(remote, bucket, prefix) = self else {
+            anyhow::bail!("Choose a remote file")
+        };
+        validate_name(name)?;
+        ensure!(!bucket.is_empty(), "Choose a remote file");
+        Ok(Target {
+            remote: remote.clone(),
+            bucket: bucket.clone(),
+            key: format!("{prefix}{name}"),
+        })
+    }
+
     pub async fn preview(&self, item: &Entry) -> Result<String> {
         ensure!(item.kind == Kind::File, "Select a file");
         validate_name(&item.name)?;

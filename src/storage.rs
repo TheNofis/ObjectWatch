@@ -1,14 +1,12 @@
 use crate::profile::{Bookmark, Profile};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use aws_sdk_s3::{
     Client,
-    presigning::PresigningConfig,
     types::{BucketLocationConstraint, CreateBucketConfiguration},
 };
 use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 pub struct Remote {
@@ -337,25 +335,6 @@ impl Location {
             }
         }
         Ok(())
-    }
-
-    pub async fn link(&self, name: &str, seconds: u64) -> Result<String> {
-        let Self::S3(r, b, p) = self else {
-            bail!("Select a remote file")
-        };
-        validate_name(name)?;
-        ensure!(
-            (1..=604800).contains(&seconds),
-            "Choose a duration of at most 7 days"
-        );
-        let req = r
-            .client
-            .get_object()
-            .bucket(b)
-            .key(format!("{p}{name}"))
-            .presigned(PresigningConfig::expires_in(Duration::from_secs(seconds))?)
-            .await?;
-        Ok(req.uri().to_string())
     }
 }
 

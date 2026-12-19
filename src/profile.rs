@@ -248,7 +248,8 @@ mod tests {
         let remote = std::sync::Arc::new(crate::storage::Remote { client, profile });
         let loc = crate::storage::Location::S3(remote, "sample".into(), String::new());
         assert!(
-            loc.link("file", 30)
+            loc.object("file")?
+                .link(Some(30), None)
                 .await?
                 .contains("X-Amz-Credential=PROFILE_TEST")
         );

@@ -99,13 +99,10 @@ impl Workspace {
             return self.bucket_settings(self.active, w, cx);
         }
         let mut desc = loc.describe();
-        let target = match &loc {
-            Location::S3(remote, bucket, prefix) if item.kind == Kind::File => Some(Target {
-                remote: remote.clone(),
-                bucket: bucket.clone(),
-                key: format!("{prefix}{}", item.name),
-            }),
-            _ => None,
+        let target = if item.kind == Kind::File {
+            loc.object(&item.name).ok()
+        } else {
+            None
         };
         if item.kind == Kind::File {
             desc.push_str(&format!("\n{} bytes", item.size));

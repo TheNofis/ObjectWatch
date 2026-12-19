@@ -121,6 +121,27 @@ impl Workspace {
                                         .text_color(rgb(MUTED)),
                                     ),
                             );
+                        if matches!(r.kind, RecordKind::Version(_)) {
+                            let weak = weak.clone();
+                            let mut object = t.clone();
+                            object.key = r.key.clone();
+                            let version = r.id.clone();
+                            row = row.child(
+                                tool(("share-version", i), I::Link, "Share this version").on_click(
+                                    move |_, w, cx| {
+                                        w.close_dialog(cx);
+                                        let _ = weak.update(cx, |_, cx| {
+                                            Self::share_dialog(
+                                                object.clone(),
+                                                Some(version.clone()),
+                                                w,
+                                                cx,
+                                            )
+                                        });
+                                    },
+                                ),
+                            );
+                        }
                         for restore in [true, false] {
                             if restore && (r.latest || !matches!(r.kind, RecordKind::Version(_))) {
                                 continue;

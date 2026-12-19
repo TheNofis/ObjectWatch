@@ -629,7 +629,13 @@ mod tests {
             let object = remote.list().await?.remove(0);
             assert_eq!(object.name, name);
             assert_eq!(object.size, size as u64);
-            let url = remote.link(name, 300).await?;
+            let target = remote.object(name)?;
+            let url = target.link(Some(300), None).await?;
+            let plain = target.link(None, None).await?;
+            assert!(plain.starts_with("http://127.0.0.1:19856/") && !plain.contains('?'));
+            let plain = target.link(None, Some("v+/=".into())).await?;
+            assert!(plain.ends_with("?versionId=v%2B%2F%3D") && !plain.contains("X-Amz-"));
+            assert!(target.link(Some(604801), None).await.is_err());
             assert!(url.contains("X-Amz-Signature=") && url.contains("X-Amz-Expires=300"));
             fs::remove_file(&path)?;
             Transfer::new(remote.clone(), object.clone(), local.clone())
