@@ -365,6 +365,7 @@ impl Workspace {
                 let row = *pane.selected.first().unwrap();
                 self.enter(side, row, window, cx)
             }
+            "f3" => self.details(window, cx),
             "f2" => self.rename(window, cx),
             "f5" => self.copy_selection(false, window, cx),
             "f6" => self.copy_selection(true, window, cx),
@@ -563,6 +564,14 @@ impl Workspace {
                         .child(icon(symbol))
                         .child(text(label).text_color(rgb(INK)).text_ellipsis_start())
                         .on_click(cx.listener(move |s, _, w, cx| s.address(side, w, cx))),
+                )
+                .when(
+                    matches!(loc, Location::S3(_, b, _) if !b.is_empty()),
+                    |el| {
+                        el.child(tool(("bucket", side), I::Info, "Bucket settings").on_click(
+                            cx.listener(move |s, _, w, cx| s.bucket_settings(side, w, cx)),
+                        ))
+                    },
                 )
                 .child(
                     tool(("filter", side), I::Search, "Filter by name")

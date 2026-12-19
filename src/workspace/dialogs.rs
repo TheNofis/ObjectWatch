@@ -8,7 +8,7 @@ use gpui_component::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-fn input(
+pub(super) fn input(
     value: &str,
     placeholder: &'static str,
     masked: bool,
@@ -798,34 +798,6 @@ impl Workspace {
                 ));
             }
             d.title("Actions").width(px(340.)).child(list)
-        });
-    }
-
-    pub(super) fn details(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let pane = &self.panes[self.active];
-        let Some(loc) = pane.location.clone() else {
-            return;
-        };
-        let selection = pane.selection();
-        if selection.len() != 1 {
-            return self.error("Choose one item to view its properties", cx);
-        }
-        let item = selection[0].clone();
-        let desc = format!(
-            "{}\n{}\n{}",
-            loc.describe(),
-            if item.kind == Kind::File {
-                bytes(item.size)
-            } else {
-                String::new()
-            },
-            item.etag
-                .as_ref()
-                .map(|s| format!("ETag  {s}"))
-                .unwrap_or_default()
-        );
-        w.open_alert_dialog(cx, move |d, _, _| {
-            d.title(item.name.clone()).description(desc.clone())
         });
     }
 }

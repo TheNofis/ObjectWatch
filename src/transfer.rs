@@ -388,12 +388,7 @@ async fn read_part(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        profile::{Keys, Profile},
-        storage::Remote,
-    };
-    use std::{fs, sync::Arc};
-
+    use std::fs;
     #[tokio::test]
     async fn cancellation_and_conflicts_preserve_destination() -> Result<()> {
         let temp = tempfile::tempdir()?;
@@ -425,25 +420,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires moto_server on 127.0.0.1:19856"]
     async fn s3_round_trip() -> Result<()> {
-        let profile = Profile {
-            name: "Test".into(),
-            endpoint: "http://127.0.0.1:19856".into(),
-            region: "us-east-1".into(),
-            path_style: true,
-            ..Profile::default()
-        };
-        let client = profile
-            .connect(Some(Keys {
-                access: "test".into(),
-                secret: "test".into(),
-                token: String::new(),
-            }))
-            .await?;
-        let root = Location::S3(
-            Arc::new(Remote { client, profile }),
-            String::new(),
-            String::new(),
-        );
+        let root = crate::storage::test_root().await?;
         let bucket = format!("ow-test-{}", uuid::Uuid::new_v4());
         root.create(&bucket).await?;
         let bucket_item = root

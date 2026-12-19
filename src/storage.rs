@@ -330,6 +330,30 @@ impl Location {
 }
 
 #[cfg(test)]
+pub async fn test_root() -> Result<Location> {
+    use crate::profile::Keys;
+    let profile = Profile {
+        name: "Test".into(),
+        endpoint: "http://127.0.0.1:19856".into(),
+        region: "us-east-1".into(),
+        path_style: true,
+        ..Profile::default()
+    };
+    let client = profile
+        .connect(Some(Keys {
+            access: "test".into(),
+            secret: "test".into(),
+            token: String::new(),
+        }))
+        .await?;
+    Ok(Location::S3(
+        Arc::new(Remote { client, profile }),
+        String::new(),
+        String::new(),
+    ))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

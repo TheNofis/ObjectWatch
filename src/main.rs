@@ -1,3 +1,4 @@
+mod inspect;
 mod plan;
 mod profile;
 mod storage;

@@ -279,30 +279,25 @@ impl Workspace {
             w,
             cx,
             move |s, w, cx| {
-                let task = tokio::spawn(plan(
-                    from.clone(),
-                    to.clone(),
-                    None,
-                    false,
-                    s.settings.show_hidden,
-                ));
-                s.notice = Some(("Comparing folders…".into(), false));
-                cx.notify();
-                cx.spawn_in(w, async move |this, cx| {
-                    let result = task.await.unwrap_or_else(|e| Err(e.into()));
-                    let _ = this.update_in(cx, |s, w, cx| {
-                        s.notice = None;
-                        match result {
-                            Err(e) => s.error(e, cx),
-                            Ok(files) if files.is_empty() => {
-                                s.notice = Some(("Folders are up to date".into(), false));
-                            }
-                            Ok(files) => s.review(files, w, cx),
+                s.load_dialog(
+                    "Comparing folders…",
+                    plan(
+                        from.clone(),
+                        to.clone(),
+                        None,
+                        false,
+                        s.settings.show_hidden,
+                    ),
+                    |s, files, w, cx| {
+                        if files.is_empty() {
+                            s.notice = Some(("Folders are up to date".into(), false));
+                        } else {
+                            s.review(files, w, cx);
                         }
-                        cx.notify();
-                    });
-                })
-                .detach();
+                    },
+                    w,
+                    cx,
+                );
             },
         );
     }
