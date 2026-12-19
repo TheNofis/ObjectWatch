@@ -99,6 +99,7 @@ struct Pane {
     descending: bool,
     filter: String,
     scroll: UniformListScrollHandle,
+    revision: uuid::Uuid,
     loading: Option<uuid::Uuid>,
     stale: bool,
     error: Option<String>,
@@ -111,9 +112,8 @@ impl Pane {
             .filter_map(|&i| self.rows.get(i).cloned())
             .collect()
     }
-    fn sort(&mut self) {
-        self.selected.clear();
-        self.anchor = None;
+    fn sort(&mut self, keep: Vec<Entry>) {
+        self.revision = uuid::Uuid::new_v4();
         self.rows.sort_by(|a, b| {
             let order = match self.sort {
                 1 => a.size.cmp(&b.size),
@@ -126,6 +126,28 @@ impl Pane {
                 order
             })
         });
+        self.selected.clear();
+        if !keep.is_empty() {
+            let entries: std::collections::HashSet<_> = keep.into_iter().collect();
+            for (i, row) in self.rows.iter().enumerate() {
+                if entries.contains(row) {
+                    self.selected.insert(i);
+                }
+            }
+        }
+        self.anchor = self.selected.first().copied();
+    }
+
+    fn cursor(&self, up: bool, extend: bool) -> Option<usize> {
+        let first = self.selected.first().copied();
+        let last = self.selected.last().copied();
+        if extend {
+            if self.anchor == first { last } else { first }
+        } else if up {
+            first
+        } else {
+            last
+        }
     }
 }
 
@@ -248,6 +270,7 @@ impl Workspace {
         self.recent.insert(0, location.clone());
         self.recent.truncate(12);
         pane.location = Some(location);
+        pane.selected.clear();
         pane.filter.clear();
         pane.scroll = UniformListScrollHandle::new();
         self.active = side;
@@ -260,6 +283,8 @@ impl Workspace {
             return;
         };
         let request = uuid::Uuid::new_v4();
+        let keep = pane.selection();
+        pane.revision = request;
         pane.loading = Some(request);
         pane.stale = false;
         pane.rows.clear();
@@ -298,7 +323,7 @@ impl Workspace {
                             rows.retain(|e| e.name.to_lowercase().contains(&filter));
                         }
                         pane.rows = rows;
-                        pane.sort();
+                        pane.sort(keep);
                     }
                     Err(e) => pane.error = Some(error_message(&e)),
                 }
@@ -512,5 +537,29 @@ impl Render for Workspace {
                             .child(self.queue(compact, short, cx)),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BTreeSet, Entry, Pane};
+    #[test]
+    fn sorting_and_refreshing_keep_only_unchanged_entries() {
+        let mut pane = Pane {
+            rows: vec![Entry::folder("c"), Entry::folder("a"), Entry::folder("b")],
+            selected: BTreeSet::from([0, 2]),
+            ..Pane::default()
+        };
+        let revision = pane.revision;
+        pane.sort(pane.selection());
+        assert_ne!(revision, pane.revision);
+        assert_eq!(pane.selected, BTreeSet::from([1, 2]));
+        assert_eq!(pane.cursor(true, true), Some(2));
+        pane.anchor = Some(2);
+        assert_eq!(pane.cursor(false, true), Some(1));
+        let keep = pane.selection();
+        pane.rows[1].etag = Some("changed".into());
+        pane.sort(keep);
+        assert_eq!(pane.selected, BTreeSet::from([2]));
     }
 }

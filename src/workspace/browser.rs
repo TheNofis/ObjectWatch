@@ -4,6 +4,7 @@ use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 struct Drag {
     side: usize,
     row: usize,
+    revision: uuid::Uuid,
 }
 struct Preview(String);
 impl Render for Preview {
@@ -376,18 +377,19 @@ impl Workspace {
                 pane.anchor = None;
                 self.notice = None
             }
-            "up" | "down" if !pane.rows.is_empty() => {
-                let idx = if key.key == "up" {
-                    pane.selected
-                        .first()
-                        .copied()
+            "home" | "end" | "up" | "down" if !pane.rows.is_empty() => {
+                let last = pane.rows.len() - 1;
+                let idx = match key.key.as_str() {
+                    "home" => 0,
+                    "end" => last,
+                    "up" => pane
+                        .cursor(true, modifiers.shift)
                         .unwrap_or(1)
-                        .saturating_sub(1)
-                } else {
-                    pane.selected
-                        .last()
+                        .saturating_sub(1),
+                    _ => pane
+                        .cursor(false, modifiers.shift)
                         .map_or(0, |i| i + 1)
-                        .min(pane.rows.len() - 1)
+                        .min(last),
                 };
                 pane.scroll.scroll_to_item(idx, ScrollStrategy::Nearest);
                 self.select(side, idx, modifiers, window, cx)
@@ -416,6 +418,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let pane = &self.panes[side];
+        let revision = pane.revision;
         let item = &pane.rows[index];
         let selected = pane.selected.contains(&index);
         let date = item
@@ -487,9 +490,14 @@ impl Workspace {
                     cx.notify();
                 }),
             )
-            .on_drag(Drag { side, row: index }, move |_, _, _, cx| {
-                cx.new(|_| Preview(name.clone()))
-            })
+            .on_drag(
+                Drag {
+                    side,
+                    row: index,
+                    revision,
+                },
+                move |_, _, _, cx| cx.new(|_| Preview(name.clone())),
+            )
             .context_menu(move |mut menu, _, _| {
                 for action in [
                     "Open",
@@ -510,25 +518,33 @@ impl Workspace {
                     }
                     let view = view.clone();
                     menu = menu.item(PopupMenuItem::new(action).on_click(move |_, w, cx| {
-                        let _ = view.update(cx, |s, cx| match action {
-                            "Open" => s.enter(side, index, w, cx),
-                            "Open in new tab" => {
-                                let pane = &s.panes[side];
-                                if let (Some(loc), Some(item)) =
-                                    (&pane.location, pane.rows.get(index))
-                                {
-                                    match loc.child(&item.name) {
-                                        Ok(child) => s.new_tab(side, Some(child), cx),
-                                        Err(e) => s.error(e, cx),
+                        let _ = view.update(cx, |s, cx| {
+                            if s.panes[side].revision != revision
+                                || !s.panes[side].selected.contains(&index)
+                            {
+                                return s.warn("The selection changed. Choose the item again", cx);
+                            }
+                            s.active = side;
+                            match action {
+                                "Open" => s.enter(side, index, w, cx),
+                                "Open in new tab" => {
+                                    let pane = &s.panes[side];
+                                    if let (Some(loc), Some(item)) =
+                                        (&pane.location, pane.rows.get(index))
+                                    {
+                                        match loc.child(&item.name) {
+                                            Ok(child) => s.new_tab(side, Some(child), cx),
+                                            Err(e) => s.error(e, cx),
+                                        }
                                     }
                                 }
+                                "Copy to other pane" => s.copy_selection(false, w, cx),
+                                "Move to other pane" => s.copy_selection(true, w, cx),
+                                "Rename" => s.rename(w, cx),
+                                "Share link" => s.share(w, cx),
+                                "Delete" => s.delete(w, cx),
+                                _ => s.details(w, cx),
                             }
-                            "Copy to other pane" => s.copy_selection(false, w, cx),
-                            "Move to other pane" => s.copy_selection(true, w, cx),
-                            "Rename" => s.rename(w, cx),
-                            "Share link" => s.share(w, cx),
-                            "Delete" => s.delete(w, cx),
-                            _ => s.details(w, cx),
                         });
                     }));
                 }
@@ -684,7 +700,11 @@ impl Workspace {
                         let p = &mut s.panes[side];
                         p.descending = i == p.sort && !p.descending;
                         p.sort = i;
-                        p.sort();
+                        let keep = p.selection();
+                        p.sort(keep);
+                        if let Some(row) = p.anchor {
+                            p.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                        }
                         cx.notify()
                     })),
             );
@@ -795,6 +815,9 @@ impl Workspace {
             .on_drop(cx.listener(move |s, d: &Drag, w, cx| {
                 if side == d.side {
                     return;
+                }
+                if s.panes[d.side].revision != d.revision {
+                    return s.warn("The source changed. Drag the files again", cx);
                 }
                 if !s.panes[d.side].selected.contains(&d.row) {
                     s.select(d.side, d.row, Modifiers::default(), w, cx)
