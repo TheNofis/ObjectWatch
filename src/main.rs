@@ -1,3 +1,5 @@
+mod profile;
+mod storage;
 use gpui::{prelude::*, *};
 use gpui_component::{Root, Theme, ThemeMode};
 
