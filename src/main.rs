@@ -1,3 +1,4 @@
+mod history;
 mod inspect;
 mod plan;
 mod profile;

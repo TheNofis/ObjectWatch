@@ -4,6 +4,7 @@ mod dialogs;
 mod properties;
 mod queue;
 mod tray;
+mod versions;
 
 use super::{
     profile::{Bookmark, Keys, Profile, Settings},

@@ -179,51 +179,24 @@ impl Workspace {
                             w.close_dialog(cx);
                         }),
                 );
-                for action in ["Metadata", "Tags", "Access list"] {
-                    if action == "Metadata" && target.key.is_empty() {
-                        continue;
-                    }
+                let actions: &[&str] = if target.key.is_empty() {
+                    &[
+                        "Tags",
+                        "Access list",
+                        "Versioning",
+                        "Versions",
+                        "Multipart uploads",
+                    ]
+                } else {
+                    &["Metadata", "Tags", "Access list", "Versions"]
+                };
+                for &action in actions {
                     let weak = weak.clone();
                     let t = target.clone();
                     buttons = buttons.child(Button::new(action).small().label(action).on_click(
                         move |_, w, cx| {
                             w.close_dialog(cx);
-                            let _ = weak.update(cx, |s, cx| {
-                                let t = t.clone();
-                                let uri = t.uri();
-                                if action == "Tags" {
-                                    s.load_dialog(
-                                        "Loading tags…",
-                                        async move { Ok((t.tags().await?, t)) },
-                                        move |_, (tags, target), w, cx| {
-                                            Self::tag_dialog(target, tags, w, cx)
-                                        },
-                                        w,
-                                        cx,
-                                    );
-                                } else {
-                                    s.load_dialog(
-                                        "Reading properties…",
-                                        async move {
-                                            if action == "Metadata" {
-                                                t.metadata().await
-                                            } else {
-                                                t.permissions().await
-                                            }
-                                        },
-                                        move |_, rows, w, cx| {
-                                            let body = rows
-                                                .into_iter()
-                                                .map(|(k, v)| format!("{k}    {v}"))
-                                                .collect::<Vec<_>>()
-                                                .join("\n");
-                                            Self::read_only(action.into(), uri, body, w, cx)
-                                        },
-                                        w,
-                                        cx,
-                                    );
-                                }
-                            });
+                            let _ = weak.update(cx, |s, cx| s.inspect(action, t.clone(), w, cx));
                         },
                     ));
                 }
@@ -233,6 +206,43 @@ impl Workspace {
                 .child(div().text_color(rgb(SUB)).child(description.clone()))
                 .child(buttons)
         });
+    }
+
+    fn inspect(&mut self, action: &'static str, t: Target, w: &mut Window, cx: &mut Context<Self>) {
+        let uri = t.uri();
+        match action {
+            "Tags" => self.load_dialog(
+                "Loading tags…",
+                async move { Ok((t.tags().await?, t)) },
+                |_, (tags, target), w, cx| Self::tag_dialog(target, tags, w, cx),
+                w,
+                cx,
+            ),
+            "Versioning" => self.change_versioning(t, w, cx),
+            "Versions" | "Multipart uploads" => {
+                self.history_page(t, action == "Multipart uploads", None, w, cx)
+            }
+            _ => self.load_dialog(
+                "Reading properties…",
+                async move {
+                    if action == "Metadata" {
+                        t.metadata().await
+                    } else {
+                        t.permissions().await
+                    }
+                },
+                move |_, rows, w, cx| {
+                    let body = rows
+                        .into_iter()
+                        .map(|(k, v)| format!("{k}    {v}"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Self::read_only(action.into(), uri, body, w, cx)
+                },
+                w,
+                cx,
+            ),
+        }
     }
 
     fn tag_dialog(target: Target, tags: Tags, w: &mut Window, cx: &mut Context<Self>) {
