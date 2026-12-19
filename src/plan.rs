@@ -144,6 +144,10 @@ async fn build(
             let name = &task.item.name;
             if task.item.kind == Kind::Folder {
                 let src = from.child(name)?;
+                if let Location::Local(dir) = &src {
+                    task.item
+                        .check_local(&tokio::fs::symlink_metadata(dir).await?)?;
+                }
                 let dst = to.child(&task.name)?;
                 ensure!(
                     !overlaps(&src, &dst) && (!move_source || !overlaps(&dst, &src)),
@@ -249,6 +253,29 @@ mod tests {
         fs::remove_file(&file)?;
         assert!(job.run(&Default::default()).await.is_err());
         assert!(!file.exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn refuses_a_selected_folder_swapped_for_a_symlink() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = temp.path().join("source");
+        let outside = temp.path().join("outside");
+        let target = temp.path().join("target");
+        fs::create_dir_all(source.join("folder"))?;
+        fs::create_dir(&outside)?;
+        fs::create_dir(&target)?;
+        fs::write(outside.join("private"), b"keep")?;
+        let from = Location::Local(source.clone());
+        let selected = from.list().await?;
+        fs::remove_dir(source.join("folder"))?;
+        std::os::unix::fs::symlink(&outside, source.join("folder"))?;
+        assert!(
+            plan(from, Location::Local(target), Some(selected), true, false)
+                .await
+                .is_err()
+        );
         Ok(())
     }
 
