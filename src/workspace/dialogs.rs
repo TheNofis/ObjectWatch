@@ -306,37 +306,58 @@ impl Workspace {
         if items.is_empty() {
             return self.error("Select an item to delete", cx);
         }
+        if self.deleting.is_some() {
+            return self.error("A deletion is already in progress", cx);
+        }
         let summary = if items.len() == 1 {
-            items[0].name.clone()
+            format!("“{}”", items[0].name)
         } else {
             format!("{} selected items", items.len())
         };
-        Self::confirm(
-            "Delete permanently?",
-            format!(
-                "Delete {summary} from {}? Only empty folders and empty buckets can be removed here.",
-                loc.describe()
-            ),
-            "Delete",
-            true,
-            w,
-            cx,
-            move |s, _, cx| {
-                let loc = loc.clone();
-                let items = items.clone();
-                s.task(
-                    async move {
-                        for item in items {
-                            loc.remove(&item)
-                                .await
-                                .with_context(|| format!("Could not delete {}", item.name))?;
+        let mut message = format!("Delete {summary} from {}?", loc.describe());
+        let recursive =
+            matches!(loc, Location::S3(..)) && items.iter().any(|e| e.kind == Kind::Folder);
+        if loc.is_root() {
+            message.push_str(" Only empty buckets can be deleted.");
+        } else if matches!(loc, Location::Local(_)) {
+            message.push_str(
+                " Local files bypass the trash. Only empty local folders can be deleted.",
+            );
+        }
+        self.load_dialog(
+            "Checking items to delete…", crate::plan::removals(loc, items),
+            move |_, plan, w, cx| {
+                if recursive {
+                    let files = plan.iter().filter(|(_, e)| e.kind == Kind::File);
+                    let count = files.clone().count();
+                    let size = bytes(files.map(|(_, e)| e.size).sum());
+                    let unit = if count == 1 { "file" } else { "files" };
+                    message.push_str(&format!(
+                        " This includes {count} {unit} ({size}) across all subfolders, including items hidden by filters."
+                    ));
+                }
+                let plan = Arc::new(plan);
+                Self::confirm("Delete selection?", message, "Delete", true, w, cx, move |s, _, cx| {
+                    if s.deleting.is_some() || s.quitting { return; }
+                    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    s.deleting = Some(stop.clone());
+                    let plan = plan.clone();
+                    s.task(async move {
+                        let total = plan.len();
+                        for (i, (loc, item)) in plan.iter().enumerate() {
+                            ensure!(!stop.load(Relaxed), "Stopped after deleting {i} of {total} items");
+                            loc.remove(item).await.with_context(|| {
+                                format!("Deleted {i} of {total} items. Could not delete {} in {}", item.name, loc.describe())
+                            })?;
                         }
                         Ok(())
-                    },
-                    Self::refresh_result,
-                    cx,
-                );
-            },
+                    }, |s, result, cx| {
+                        s.deleting = None;
+                        s.refresh_result(result, cx);
+                    }, cx);
+                    cx.notify();
+                });
+            }, w, cx,
         );
     }
 

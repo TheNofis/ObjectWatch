@@ -141,6 +141,7 @@ pub struct Workspace {
     limit: u64,
     tray: Option<tray::Tray>,
     quitting: bool,
+    deleting: Option<Arc<std::sync::atomic::AtomicBool>>,
     comparing: Option<tokio::task::AbortHandle>,
 }
 
@@ -177,6 +178,7 @@ impl Workspace {
                 .map_err(|e| eprintln!("Tray unavailable: {e}"))
                 .ok(),
             quitting: false,
+            deleting: None,
             comparing: None,
         };
         if let Some(home) = dirs::home_dir() {
@@ -430,6 +432,31 @@ impl Render for Workspace {
             .text_size(px(14.))
             .on_key_down(cx.listener(Self::key))
             .child(self.toolbar(compact, cx))
+            .when_some(self.deleting.clone(), |el, stop| {
+                let stopping = stop.load(Relaxed);
+                el.child(
+                    h_flex()
+                        .px_4()
+                        .py_1()
+                        .gap_3()
+                        .bg(rgb(BAR))
+                        .child(text(if stopping {
+                            "Stopping after the current item…"
+                        } else {
+                            "Deleting selection…"
+                        }))
+                        .child(
+                            Button::new("stop-delete")
+                                .small()
+                                .label("Stop")
+                                .disabled(stopping)
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    stop.store(true, Relaxed);
+                                    cx.notify()
+                                })),
+                        ),
+                )
+            })
             .when_some(
                 self.settings_error
                     .clone()

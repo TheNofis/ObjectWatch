@@ -27,6 +27,30 @@ pub async fn plan(
     build(from, to, selection, move_source, show_hidden, None).await
 }
 
+pub async fn removals(from: Location, items: Vec<Entry>) -> Result<Vec<(Location, Entry)>> {
+    let mut pending = vec![(from, items)];
+    let mut plan = vec![];
+    while let Some((location, items)) = pending.pop() {
+        for item in items {
+            validate_name(&item.name)?;
+            if matches!(location, Location::S3(..)) {
+                if item.kind == Kind::Folder {
+                    ensure!(!location.is_root(), "Open the bucket first");
+                    let dir = location.child(&item.name)?;
+                    let children = dir.list().await?;
+                    pending.push((dir, children));
+                } else if item.kind == Kind::File {
+                    ensure!(item.etag.is_some(), "Missing ETag for {}", item.name);
+                }
+            }
+            plan.push((location.clone(), item));
+        }
+    }
+    // Remove empty folder markers only after their approved children.
+    plan.reverse();
+    Ok(plan)
+}
+
 pub async fn rename_remote(loc: Location, item: Entry, name: String) -> Result<Vec<Transfer>> {
     validate_name(&name)?;
     ensure!(
@@ -327,6 +351,38 @@ mod tests {
         }
         for item in folders {
             base.remove(&item).await?;
+        }
+        r.client.delete_bucket().bucket(bucket).send().await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    async fn folder_deletion_leaves_new_and_unrelated_objects_alone() -> Result<()> {
+        let root = crate::storage::test_root().await?;
+        let bucket = format!("ow-delete-{}", uuid::Uuid::new_v4());
+        root.create(&bucket).await?;
+        let base = root.child(&bucket)?;
+        let Location::S3(r, ..) = &base else {
+            unreachable!()
+        };
+        base.create("cut").await?;
+        let put = |key| r.client.put_object().bucket(&bucket).key(key).send();
+        put("cut/nested/.file").await?;
+        put("cut-backup/file").await?;
+        let planned = removals(base.clone(), vec![Entry::folder("cut")]).await?;
+        assert_eq!(planned.len(), 3);
+        assert_eq!(planned[0].1.name, ".file");
+        put("cut/new").await?;
+        for (i, (loc, item)) in planned.into_iter().enumerate() {
+            assert_eq!(loc.remove(&item).await.is_ok(), i != 2);
+        }
+        let remaining = base.child("cut")?.list().await?;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].name, "new");
+        assert_eq!(base.child("cut-backup")?.list().await?.len(), 1);
+        for (loc, item) in removals(base.clone(), base.list().await?).await? {
+            loc.remove(&item).await?;
         }
         r.client.delete_bucket().bucket(bucket).send().await?;
         Ok(())
