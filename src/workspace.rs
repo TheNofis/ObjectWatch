@@ -1,5 +1,6 @@
 use gpui_kit_assets::IconName as I;
 mod browser;
+mod buckets;
 mod connections;
 mod dialogs;
 mod properties;

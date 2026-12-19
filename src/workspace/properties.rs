@@ -173,29 +173,48 @@ impl Workspace {
                             w.close_dialog(cx);
                         }),
                 );
-                let actions: &[&str] = if target.key.is_empty() {
+                let groups: &[(&str, &[&str])] = if target.key.is_empty() {
                     &[
-                        "Tags",
-                        "Access list",
-                        "Versioning",
-                        "Versions",
-                        "Multipart uploads",
+                        (
+                            "Storage",
+                            &[
+                                "Size by class",
+                                "Versioning",
+                                "Versions",
+                                "Multipart uploads",
+                            ],
+                        ),
+                        (
+                            "Permissions",
+                            &["Public access", "Access list", "Bucket policy"],
+                        ),
+                        ("Configuration", &["Encryption", "Tags"]),
                     ]
                 } else {
-                    &["Metadata", "Tags", "Access list", "Versions"]
+                    &[("Object", &["Metadata", "Tags", "Access list", "Versions"])]
                 };
-                for &action in actions {
-                    let weak = weak.clone();
-                    let t = target.clone();
-                    buttons = buttons.child(Button::new(action).small().label(action).on_click(
-                        move |_, w, cx| {
-                            w.close_dialog(cx);
-                            let _ = weak.update(cx, |s, cx| s.inspect(action, t.clone(), w, cx));
-                        },
-                    ));
+                for &(label, actions) in groups {
+                    let mut group = h_flex().w_full().items_center().pt_2().gap_2().child(
+                        text(label)
+                            .text_color(rgb(SUB))
+                            .text_size(px(13.))
+                            .w(px(106.)),
+                    );
+                    for &action in actions {
+                        let weak = weak.clone();
+                        let t = target.clone();
+                        group = group.child(Button::new(action).small().label(action).on_click(
+                            move |_, w, cx| {
+                                w.close_dialog(cx);
+                                let _ =
+                                    weak.update(cx, |s, cx| s.inspect(action, t.clone(), w, cx));
+                            },
+                        ));
+                    }
+                    buttons = buttons.child(group);
                 }
             }
-            d.width(px(590.))
+            d.width(px(648.))
                 .title(text(title.clone()).text_ellipsis_middle())
                 .child(div().text_color(rgb(SUB)).child(description.clone()))
                 .child(buttons)
@@ -209,6 +228,46 @@ impl Workspace {
                 "Loading tags…",
                 async move { Ok((t.tags().await?, t)) },
                 |_, (tags, target), w, cx| Self::tag_dialog(target, tags, w, cx),
+                w,
+                cx,
+            ),
+            "Public access" => self.load_dialog(
+                "Reading public access settings…",
+                async move { Ok((t.public_block().await?, t)) },
+                |_, (flags, t), w, cx| Self::public_access(t, flags, w, cx),
+                w,
+                cx,
+            ),
+            "Encryption" => self.load_dialog(
+                "Reading default encryption…",
+                async move { Ok((t.encryption().await?, t)) },
+                |_, (before, t), w, cx| Self::encryption(t, before, w, cx),
+                w,
+                cx,
+            ),
+            "Bucket policy" => self.load_dialog(
+                "Reading bucket policy…",
+                async move { Ok((t.policy().await?, t)) },
+                |_, (policy, t), w, cx| Self::bucket_policy(t, policy, w, cx),
+                w,
+                cx,
+            ),
+            "Size by class" => self.load_dialog(
+                "Counting current objects…",
+                async move { t.usage().await },
+                move |_, usage, w, cx| {
+                    let total = usage.values().map(|(_, n)| u128::from(*n)).sum::<u128>();
+                    let count = usage.values().map(|(n, _)| n).sum::<u64>();
+                    let rows = usage
+                        .into_iter()
+                        .map(|(class, (n, size))| {
+                            format!("{class}     {n} objects     {}", bytes(size))
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let title = format!("{count} current objects · {total} bytes");
+                    Self::read_only(title, uri, rows, w, cx)
+                },
                 w,
                 cx,
             ),
