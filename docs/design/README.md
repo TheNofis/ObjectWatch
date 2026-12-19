@@ -15,7 +15,7 @@
 
 The [workspace screenshot](../workspace.png) shows the running GPUI client on Linux (X11) at 1440 × 900. It uses sample files in a temporary local folder and a local S3 test server (Moto).
 
-The [Add connection screenshot](../add-connection.png) shows the dialog captured on Linux (X11) before entering any credentials. Use the arrow keys to switch protocols while the selector has focus. Tab moves to the connection name.
+The [Add connection screenshot](../add-connection.png) shows the dialog captured on Linux (X11) with a sample bucket and no credentials. Use the arrow keys to switch protocols while the selector has focus. Tab moves to the connection name.
 
 Both file lists stay visible during transfers. The active pane sets the transfer direction. In wide windows the toolbar names the destination. The queue retains each job’s original locations when you switch tabs. In a compact window the queue keeps the route, state and progress, and hides the speed and ETA columns.
 
