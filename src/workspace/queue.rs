@@ -194,7 +194,7 @@ impl Workspace {
             Self::confirm(
                 "Move selected files?",
                 format!(
-                    "Move {count} items to {dest}? Each source file will be deleted after copying. Folder containers are kept."
+                    "Move {count} items to {dest}? Each source file will be deleted after copying. Empty folders are removed when the whole move succeeds."
                 ),
                 "Move",
                 true,

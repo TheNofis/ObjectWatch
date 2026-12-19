@@ -503,7 +503,7 @@ impl Workspace {
                 ] {
                     if (action == "Share link" && (!remote || kind != Kind::File))
                         || (action == "Open in new tab" && kind == Kind::File)
-                        || (action == "Rename" && kind != Kind::File)
+                        || (action == "Rename" && kind == Kind::Bucket)
                         || (kind == Kind::Bucket && action.ends_with("other pane"))
                     {
                         continue;

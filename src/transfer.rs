@@ -8,7 +8,10 @@ use std::{
     collections::HashMap,
     io::ErrorKind,
     path::Path,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed},
+    },
     time::Duration,
 };
 use tempfile::NamedTempFile;
@@ -55,6 +58,12 @@ pub struct Transfer {
     pub name: String,
     pub replace: Option<Entry>,
     pub move_source: bool,
+    cleanup: Option<Arc<MoveCleanup>>,
+}
+
+struct MoveCleanup {
+    remaining: AtomicUsize,
+    folders: Vec<Location>,
 }
 
 struct Input {
@@ -134,6 +143,20 @@ impl Transfer {
             item,
             replace: None,
             move_source: false,
+            cleanup: None,
+        }
+    }
+
+    pub fn clean_up_after_move(files: &mut [Transfer], folders: Vec<Location>) {
+        if folders.is_empty() {
+            return;
+        }
+        let group = Arc::new(MoveCleanup {
+            remaining: AtomicUsize::new(files.len()),
+            folders,
+        });
+        for file in files {
+            file.cleanup = Some(group.clone())
         }
     }
 
@@ -247,7 +270,7 @@ impl Transfer {
                 Location::Local(p) => ensure_directory(&p.join(&self.name)).await?,
                 _ => self.to.create(&self.name).await?,
             }
-            return Ok(());
+            return self.finish_move(progress).await;
         }
         match &self.to {
             Location::Local(dir) => {
@@ -294,12 +317,28 @@ impl Transfer {
                 self.upload(progress).await?;
             }
         }
-        if self.move_source {
-            progress.ready().await?;
+        self.finish_move(progress).await
+    }
+
+    async fn finish_move(&self, progress: &Progress) -> Result<()> {
+        if !self.move_source {
+            return Ok(());
+        }
+        progress.ready().await?;
+        if self.item.kind == Kind::File {
             self.from
                 .remove(&self.item)
                 .await
                 .context("Copied, but could not delete source")?;
+        }
+        if let Some(cleanup) = &self.cleanup
+            && cleanup.remaining.fetch_sub(1, Relaxed) == 1
+        {
+            for dir in cleanup.folders.iter().rev() {
+                dir.remove_empty().await.with_context(|| {
+                    format!("Moved files but could not clean up {}", dir.describe())
+                })?;
+            }
         }
         Ok(())
     }

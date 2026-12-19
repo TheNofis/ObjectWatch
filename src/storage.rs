@@ -302,37 +302,104 @@ impl Location {
         Ok(())
     }
 
+    pub async fn remove_empty(&self) -> Result<bool> {
+        match self {
+            Self::Local(path) => match tokio::fs::remove_dir(path).await {
+                Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => return Ok(false),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                result => result?,
+            },
+            Self::S3(r, b, p) => {
+                ensure!(
+                    !b.is_empty() && !p.is_empty() && p.ends_with('/'),
+                    "Choose a folder"
+                );
+                let page = r
+                    .client
+                    .list_objects_v2()
+                    .bucket(b)
+                    .prefix(p)
+                    .max_keys(2)
+                    .send()
+                    .await?;
+                if page.is_truncated() == Some(true) || page.contents().len() > 1 {
+                    return Ok(false);
+                }
+                if let Some(marker) = page.contents().first() {
+                    if marker.key() != Some(p.as_str()) || marker.size() != Some(0) {
+                        return Ok(false);
+                    }
+                    r.client
+                        .delete_object()
+                        .bucket(b)
+                        .key(p)
+                        .if_match(marker.e_tag().context("Missing ETag for folder marker")?)
+                        .send()
+                        .await?;
+                }
+            }
+        }
+        Ok(true)
+    }
+
     pub async fn remove(&self, item: &Entry) -> Result<()> {
         validate_name(&item.name)?;
+        if item.kind == Kind::Folder {
+            ensure!(
+                self.child(&item.name)?.remove_empty().await?,
+                "Folder is not empty"
+            );
+            return Ok(());
+        }
         match self {
-            Self::Local(p) if item.kind == Kind::Folder => {
-                tokio::fs::remove_dir(p.join(&item.name)).await?
-            }
             Self::Local(p) => {
                 let path = p.join(&item.name);
                 item.check_local(&tokio::fs::symlink_metadata(&path).await?)?;
                 tokio::fs::remove_file(path).await?
             }
-            Self::S3(r, _, _) if item.kind == Kind::Bucket => {
+            Self::S3(r, b, _) if item.kind == Kind::Bucket => {
+                ensure!(b.is_empty(), "Choose a bucket from the bucket list");
                 r.client.delete_bucket().bucket(&item.name).send().await?;
             }
             Self::S3(r, b, p) => {
-                let mut key = format!("{p}{}", item.name);
-                if item.kind == Kind::Folder {
-                    ensure!(
-                        self.child(&item.name)?.list().await?.is_empty(),
-                        "Folder is not empty"
-                    );
-                    key.push('/');
-                }
                 r.client
                     .delete_object()
                     .bucket(b)
-                    .key(key)
-                    .set_if_match(item.etag.clone())
+                    .key(format!("{p}{}", item.name))
+                    .if_match(
+                        item.etag
+                            .as_deref()
+                            .context("Missing ETag. Cannot safely delete this object")?,
+                    )
                     .send()
                     .await?;
             }
+        }
+        Ok(())
+    }
+
+    pub async fn rename_local(&self, item: &Entry, new_name: &str) -> Result<()> {
+        validate_name(&item.name)?;
+        validate_name(new_name)?;
+        let Self::Local(dir) = self else {
+            anyhow::bail!("Choose a local file or folder")
+        };
+        let source = dir.join(&item.name);
+        let target = dir.join(new_name);
+        let meta = tokio::fs::symlink_metadata(&source).await?;
+        item.check_local(&meta)?;
+        if meta.is_dir() {
+            ensure!(
+                !tokio::fs::try_exists(&target).await?,
+                "The destination already exists"
+            );
+            tokio::fs::rename(source, target).await?;
+        } else {
+            // A hard link preserves local metadata and refuses an existing target.
+            tokio::fs::hard_link(source, target).await?;
+            self.remove(item)
+                .await
+                .context("New name created, but the original was kept")?;
         }
         Ok(())
     }

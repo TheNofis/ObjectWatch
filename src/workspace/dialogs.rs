@@ -346,27 +346,44 @@ impl Workspace {
             return;
         };
         let selection = pane.selection();
-        if selection.len() != 1 || selection[0].kind != Kind::File {
-            return self.error("Select one file to rename", cx);
+        if selection.len() != 1 || selection[0].kind == Kind::Bucket {
+            return self.error("Select one file or folder to rename", cx);
         }
-        let item = selection[0].clone();
-        Self::prompt(
-            "Rename file",
-            "New name",
-            &item.name.clone(),
-            "Rename",
-            w,
-            cx,
-            move |s, value, cx| {
-                validate_name(&value)?;
-                ensure!(value != item.name, "Choose a different name");
-                let mut task = Transfer::new(loc.clone(), item.clone(), loc.clone());
-                task.name = value;
-                task.move_source = true;
-                s.enqueue(vec![task], cx);
-                Ok(())
-            },
-        );
+        let item = selection.into_iter().next().unwrap();
+        let name = item.name.clone();
+        let title = if item.kind == Kind::Folder {
+            "Rename folder"
+        } else {
+            "Rename file"
+        };
+        let label = if matches!(loc, Location::S3(..)) {
+            "New name · objects are copied then removed from the old path"
+        } else {
+            "New name"
+        };
+        Self::prompt(title, label, &name, "Rename", w, cx, move |s, value, cx| {
+            validate_name(&value)?;
+            ensure!(value != item.name, "Choose a different name");
+            let loc = loc.clone();
+            let item = item.clone();
+            if matches!(loc, Location::Local(_)) {
+                s.task(
+                    async move { loc.rename_local(&item, &value).await },
+                    Self::refresh_result,
+                    cx,
+                );
+            } else {
+                s.task(
+                    crate::plan::rename_remote(loc, item, value),
+                    |s, result, cx| match result {
+                        Ok(files) => s.enqueue(files, cx),
+                        Err(e) => s.error(e, cx),
+                    },
+                    cx,
+                );
+            }
+            Ok(())
+        });
     }
 
     pub(super) fn share(&mut self, w: &mut Window, cx: &mut Context<Self>) {

@@ -24,8 +24,42 @@ pub async fn plan(
     move_source: bool,
     show_hidden: bool,
 ) -> Result<Vec<Transfer>> {
-    let mut from = from;
-    let mut to = to;
+    build(from, to, selection, move_source, show_hidden, None).await
+}
+
+pub async fn rename_remote(loc: Location, item: Entry, name: String) -> Result<Vec<Transfer>> {
+    validate_name(&name)?;
+    ensure!(
+        matches!(loc, Location::S3(..)) && !loc.is_root(),
+        "Choose an object or folder"
+    );
+    ensure!(item.name != name, "Choose a different name");
+    if item.kind == Kind::Folder {
+        let target = loc.child(&name)?;
+        let Location::S3(r, b, p) = &target else {
+            unreachable!()
+        };
+        let found = r
+            .client
+            .list_objects_v2()
+            .bucket(b)
+            .prefix(p)
+            .max_keys(1)
+            .send()
+            .await?;
+        ensure!(found.contents().is_empty(), "This folder already exists");
+    }
+    build(loc.clone(), loc, Some(vec![item]), true, true, Some(name)).await
+}
+
+async fn build(
+    mut from: Location,
+    mut to: Location,
+    selection: Option<Vec<Entry>>,
+    move_source: bool,
+    show_hidden: bool,
+    mut rename: Option<String>,
+) -> Result<Vec<Transfer>> {
     for location in [&mut from, &mut to] {
         if let Location::Local(dir) = location {
             *dir = tokio::fs::canonicalize(&*dir).await?;
@@ -35,7 +69,10 @@ pub async fn plan(
         !from.is_root() && !to.is_root(),
         "Open a folder or bucket in each pane"
     );
-    ensure!(!from.same_folder(&to), "Choose a different destination");
+    ensure!(
+        rename.is_some() || !from.same_folder(&to),
+        "Choose a different destination"
+    );
     let sync = selection.is_none();
     if sync {
         ensure!(
@@ -44,6 +81,7 @@ pub async fn plan(
         );
     }
     let mut files = vec![];
+    let mut cleanup = vec![];
     let mut dirs = vec![(from, to, selection, true, None)];
     while let Some((from, to, selection, exists, folder)) = dirs.pop() {
         let items = match selection {
@@ -75,11 +113,21 @@ pub async fn plan(
                 "Open the bucket before transferring files"
             );
             let mut task = Transfer::new(from.clone(), item, to.clone());
+            task.move_source = move_source;
+            if let Some(name) = rename.take() {
+                task.name = name
+            }
             let name = &task.item.name;
             if task.item.kind == Kind::Folder {
                 let src = from.child(name)?;
-                let dst = to.child(name)?;
-                ensure!(!overlaps(&src, &dst), "Cannot copy a folder into itself");
+                let dst = to.child(&task.name)?;
+                ensure!(
+                    !overlaps(&src, &dst) && (!move_source || !overlaps(&dst, &src)),
+                    "Cannot move or copy overlapping folders"
+                );
+                if move_source {
+                    cleanup.push(src.clone())
+                }
                 let exists = dest.contains_key(&(name.clone(), false));
                 dirs.push((src, dst, None, exists, Some(task)));
             } else {
@@ -89,11 +137,11 @@ pub async fn plan(
                     }
                     task.replace = Some(other.clone());
                 }
-                task.move_source = move_source;
                 files.push(task);
             }
         }
     }
+    Transfer::clean_up_after_move(&mut files, cleanup);
     Ok(files)
 }
 
@@ -203,6 +251,84 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         assert!(jobs[0].run(&Default::default()).await.is_err());
         assert!(!outside.join("file").exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn moving_a_tree_keeps_unselected_files_and_cleans_empty_parents() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = temp.path().join("source");
+        let target = temp.path().join("target");
+        fs::create_dir_all(source.join("folder/empty"))?;
+        fs::create_dir_all(source.join("folder/nested"))?;
+        fs::create_dir(&target)?;
+        fs::write(source.join("folder/nested/data"), b"data")?;
+        fs::write(source.join("folder/.private"), b"private")?;
+        let from = Location::Local(source.clone());
+        let to = Location::Local(target.clone());
+        let jobs = plan(from.clone(), to, Some(from.list().await?), true, false).await?;
+        assert_eq!(jobs.len(), 2);
+        for task in jobs {
+            task.run(&Default::default()).await?;
+        }
+        assert!(target.join("folder/empty").is_dir());
+        assert_eq!(fs::read(target.join("folder/nested/data"))?, b"data");
+        assert!(source.join("folder/.private").exists());
+        assert!(!source.join("folder/nested").exists());
+        assert!(!source.join("folder/empty").exists());
+        let item = from.list().await?.remove(0);
+        from.rename_local(&item, "new").await?;
+        assert!(source.join("new/.private").exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    async fn rename_remote_folder_preserves_data_and_refuses_a_merge() -> Result<()> {
+        let root = crate::storage::test_root().await?;
+        let bucket = format!("ow-rename-{}", uuid::Uuid::new_v4());
+        root.create(&bucket).await?;
+        let base = root.child(&bucket)?;
+        let Location::S3(r, ..) = &base else {
+            unreachable!()
+        };
+        base.create("old").await?;
+        base.child("old")?.create("empty").await?;
+        r.client
+            .put_object()
+            .bucket(&bucket)
+            .key("old/item")
+            .body(aws_sdk_s3::primitives::ByteStream::from_static(b"content"))
+            .send()
+            .await?;
+        base.create("other").await?;
+        let old = Entry::folder("old");
+        assert!(
+            rename_remote(base.clone(), old.clone(), "other".into())
+                .await
+                .is_err()
+        );
+        let tasks = rename_remote(base.clone(), old, "new".into()).await?;
+        assert_eq!(tasks.len(), 2);
+        for task in tasks {
+            task.run(&Default::default()).await?;
+        }
+        let folders = base.list().await?;
+        assert_eq!(folders.len(), 2);
+        assert!(folders.iter().all(|e| e.name != "old"));
+        let renamed = base.child("new")?;
+        let items = renamed.list().await?;
+        assert_eq!(items.len(), 2);
+        for item in items {
+            if item.kind == Kind::File {
+                assert_eq!(renamed.preview(&item).await?, "content");
+            }
+            renamed.remove(&item).await?;
+        }
+        for item in folders {
+            base.remove(&item).await?;
+        }
+        r.client.delete_bucket().bucket(bucket).send().await?;
         Ok(())
     }
 }
