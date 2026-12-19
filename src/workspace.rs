@@ -36,12 +36,15 @@ pub const BG: u32 = 0x141619;
 pub const INK: u32 = 0xf1eee8;
 pub const LINE: u32 = 0x33363a;
 pub const AMBER: u32 = 0xffbf52;
-const SUB: u32 = 0xb6bcc5;
+pub const SUB: u32 = 0xb6bcc5;
 const MUTED: u32 = 0xa9afb9;
 const WARN: u32 = 0xff9d87;
-const BAR: u32 = 0x1e2024;
+const MINT: u32 = 0x7ed4b5;
+pub const BAR: u32 = 0x1e2024;
 const HOVER: u32 = 0x292c31;
 const PANEL: u32 = 0x1b1d21;
+const HEADER: u32 = 0x202327;
+const FOOTER: u32 = 0x1b1e22;
 
 fn icon(name: I) -> Icon {
     Icon::new(name).size(px(17.))
@@ -108,6 +111,25 @@ struct Pane {
 }
 
 impl Pane {
+    fn summary(&self) -> String {
+        if self.error.is_some() || self.loading.is_some() {
+            return String::new();
+        }
+        if self.selected.is_empty() {
+            return quantity(self.rows.len() as u64, "item");
+        }
+        let selected = format!("{} selected", self.selected.len());
+        let mut total = 0;
+        for &i in &self.selected {
+            let entry = &self.rows[i];
+            if entry.kind != Kind::File {
+                return selected;
+            }
+            total += entry.size;
+        }
+        format!("{selected}  ·  {}", bytes(total))
+    }
+
     fn selection(&self) -> Vec<Entry> {
         self.selected
             .iter()
@@ -368,9 +390,15 @@ impl Workspace {
             (Some(Location::S3(..) | Location::Files(..)), Some(Location::Local(_))) => "Download",
             _ => "Copy",
         };
+        let destination = dest
+            .location
+            .as_ref()
+            .filter(|l| !l.is_root())
+            .map(Location::describe);
+        let show_destination = !compact && destination.is_some();
         let can_copy = !source.selected.is_empty()
             && source.location.as_ref().is_some_and(|l| !l.is_root())
-            && dest.location.as_ref().is_some_and(|l| !l.is_root());
+            && destination.is_some();
         let share = matches!(source.location, Some(Location::S3(..)))
             && source.selected.len() == 1
             && source.rows[*source.selected.first().unwrap()].kind == Kind::File;
@@ -391,26 +419,29 @@ impl Workspace {
                     .gap(px(8.))
                     .child(
                         h_flex()
-                            .w(px(if compact { 160. } else { 206. }))
-                            .gap_2()
+                            .w(px(if compact { 166. } else { 206. }))
+                            .gap(px(if compact { 4. } else { 8. }))
+                            .pl_1()
+                            .child(icon(I::Package).size(px(20.)).text_color(rgb(AMBER)))
                             .child(
-                                tool("sidebar", I::Package, "Toggle sidebar")
-                                    .text_color(rgb(AMBER))
+                                text("ObjectWatch")
+                                    .flex_1()
+                                    .text_size(px(if compact { 15. } else { 17. }))
+                                    .font_weight(FontWeight::BOLD),
+                            )
+                            .child(
+                                tool("sidebar", I::PanelLeft, "Toggle sidebar")
+                                    .text_color(rgb(SUB))
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         s.sidebar = !s.sidebar;
                                         cx.notify()
                                     })),
-                            )
-                            .child(
-                                text("ObjectWatch")
-                                    .text_size(px(17.))
-                                    .font_weight(FontWeight::BOLD),
                             ),
                     )
                     .child(
                         Button::new("copy")
                             .primary()
-                            .small()
+                            .font_weight(FontWeight::SEMIBOLD)
                             .icon(if self.active == 0 {
                                 I::ArrowRight
                             } else {
@@ -418,18 +449,22 @@ impl Workspace {
                             })
                             .label(label)
                             .disabled(!can_copy)
+                            .when_some(destination.as_ref(), |button, path| {
+                                button.accessibility_label(format!("{label} to {path}"))
+                            })
                             .tooltip(
-                                dest.location
-                                    .as_ref()
-                                    .map(Location::describe)
-                                    .unwrap_or_else(|| "Open a destination first".into()),
+                                destination.unwrap_or_else(|| "Open a destination first".into()),
                             )
                             .on_click(cx.listener(|s, _, w, cx| s.copy_selection(false, w, cx))),
                     )
+                    .when(show_destination, |el| {
+                        el.child(text("to").text_color(rgb(SUB)))
+                            .child(text(dest.label()).max_w(px(220.)).text_ellipsis_middle())
+                    })
+                    .child(div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(LINE)))
                     .child(
                         Button::new("new")
                             .ghost()
-                            .small()
                             .icon(I::FolderPlus)
                             .label(if source.location.as_ref().is_some_and(Location::is_root) {
                                 "New bucket"
@@ -442,7 +477,6 @@ impl Workspace {
                     .child(
                         Button::new("share")
                             .ghost()
-                            .small()
                             .icon(I::Link)
                             .label("Share link")
                             .disabled(!share)
@@ -451,7 +485,6 @@ impl Workspace {
                     .child(
                         Button::new("sync")
                             .ghost()
-                            .small()
                             .icon(if self.comparing.is_some() {
                                 I::X
                             } else {
@@ -480,6 +513,9 @@ impl Render for Workspace {
         v_flex()
             .size_full()
             .track_focus(&self.focus)
+            .when(self.focus.is_focused(window), |el| {
+                el.key_context("FilePanes")
+            })
             .bg(rgb(BG))
             .text_color(rgb(INK))
             .text_size(px(14.))
@@ -569,7 +605,30 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{BTreeSet, Entry, Pane};
+    use super::{BTreeSet, Entry, Kind, Pane};
+
+    #[test]
+    fn summary_only_shows_a_size_when_the_entire_selection_is_measured() {
+        let mut pane = Pane {
+            rows: vec![
+                Entry {
+                    kind: Kind::File,
+                    size: 2400,
+                    ..Entry::folder("credits.txt")
+                },
+                Entry::folder("Videos"),
+            ],
+            ..Pane::default()
+        };
+        assert_eq!(pane.summary(), "2 items");
+        pane.selected.insert(0);
+        assert_eq!(pane.summary(), "1 selected  ·  2.4 KB");
+        pane.selected.insert(1);
+        assert_eq!(pane.summary(), "2 selected");
+        pane.error = Some("Offline".into());
+        assert!(pane.summary().is_empty());
+    }
+
     #[test]
     fn sorting_and_refreshing_keep_only_unchanged_entries() {
         let mut pane = Pane {

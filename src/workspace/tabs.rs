@@ -41,9 +41,11 @@ impl Tabs {
             self.index -= 1;
         }
     }
+}
 
-    fn label(location: &Option<Location>) -> String {
-        match location {
+impl Pane {
+    pub(super) fn label(&self) -> String {
+        match &self.location {
             None => "New tab".into(),
             Some(Location::Local(p)) if dirs::home_dir().as_ref() == Some(p) => "Home".into(),
             Some(Location::Local(p)) => p
@@ -130,7 +132,7 @@ impl Workspace {
             .max_width(px(186.))
             .on_click(cx.listener(move |s, i: &usize, w, cx| s.select_tab(side, *i, false, w, cx)));
         for (i, pane) in tabs.pages.iter().enumerate() {
-            let label = Tabs::label(&pane.location);
+            let label = pane.label();
             let name = pane
                 .location
                 .as_ref()
@@ -158,7 +160,24 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pane, Tabs};
+    use super::{Location, Pane, Tabs};
+    #[test]
+    fn destination_label_follows_the_selected_tab() {
+        let mut tabs = Tabs::default();
+        for folder in ["exports", "Загрузки"] {
+            tabs.pages.push(Pane {
+                location: Some(Location::Local(
+                    std::path::Path::new("projects").join(folder),
+                )),
+                ..Pane::default()
+            });
+        }
+        tabs.index = 2;
+        assert_eq!(tabs.label(), "Загрузки");
+        tabs.close(2);
+        assert_eq!(tabs.label(), "exports");
+    }
+
     #[test]
     fn closing_tabs_keeps_active_view_and_last_tab() {
         let mut tabs = Tabs::default();

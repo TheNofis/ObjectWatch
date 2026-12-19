@@ -1,6 +1,10 @@
 use super::*;
 use crate::plan::plan;
 use gpui_component::progress::Progress as ProgressBar;
+use gpui_component::tab::{Tab, TabBar};
+use gpui_component::tooltip::Tooltip;
+
+const STATUS_WIDTH: f32 = 104.;
 
 #[derive(PartialEq)]
 enum Status {
@@ -457,7 +461,7 @@ impl Workspace {
         }
     }
 
-    fn job_row(&self, i: usize, compact: bool, cx: &Context<Self>) -> Div {
+    fn job_row(&self, i: usize, compact: bool, width: Pixels, cx: &Context<Self>) -> Div {
         let job = &self.jobs[i];
         let transfer = &job.task;
         let size = transfer.item.size;
@@ -489,8 +493,16 @@ impl Workspace {
             let secs = size.saturating_sub(done).div_ceil(speed);
             format!("{:02}:{:02}", secs / 60, secs % 60)
         };
-        let width = if compact { 106. } else { 155. };
-        let route = format!("{} → {}", transfer.from.label(), transfer.to.label());
+        let progress_color = match job.state {
+            Status::Complete => MINT,
+            Status::Running if !paused => AMBER,
+            _ => MUTED,
+        };
+        let route = format!(
+            "From  {}\nTo  {}",
+            transfer.from.describe(),
+            transfer.to.describe()
+        );
         h_flex()
             .h(px(41.))
             .w_full()
@@ -508,24 +520,52 @@ impl Workspace {
                     .child(browser::file_icon(&transfer.item))
                     .child(
                         text(transfer.name.clone())
+                            .min_w_0()
                             .text_color(rgb(INK))
                             .text_size(px(14.))
                             .text_ellipsis_middle(),
                     ),
             )
-            .child(text(route).w(px(width)))
             .child(
                 h_flex()
-                    .w(px(if compact { 96. } else { 135. }))
+                    .id(("route", i))
+                    .w(width)
+                    .gap_1()
+                    .tooltip(move |window, cx| {
+                        Tooltip::new(route.clone())
+                            .max_w(px(520.))
+                            .build(window, cx)
+                    })
+                    .child(
+                        text(transfer.from.label().to_owned())
+                            .min_w(px(40.))
+                            .text_ellipsis_middle(),
+                    )
+                    .child(icon(I::ArrowRight).size(px(14.)).flex_shrink_0())
+                    .child(
+                        text(transfer.to.label().to_owned())
+                            .min_w(px(40.))
+                            .text_ellipsis_middle(),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w(px(STATUS_WIDTH))
                     .gap_1()
                     .when(alert, |el| {
                         el.text_color(rgb(WARN)).child(icon(I::TriangleAlert))
+                    })
+                    .when(job.state == Status::Complete, |el| {
+                        el.text_color(rgb(MINT)).child(icon(I::CircleCheck))
+                    })
+                    .when(job.state == Status::Running && !paused, |el| {
+                        el.text_color(rgb(INK))
                     })
                     .child(text(status)),
             )
             .child(
                 h_flex()
-                    .w(px(width))
+                    .w(width)
                     .gap_2()
                     .when(alert, |el| {
                         el.child(
@@ -544,12 +584,17 @@ impl Workspace {
                             div().flex_1().child(
                                 ProgressBar::new(("progress", i))
                                     .accessibility_label(transfer.name.clone())
-                                    .color(rgb(AMBER))
+                                    .color(rgb(progress_color))
                                     .small()
                                     .value(pct),
                             ),
                         )
-                        .child(text(format!("{pct:.0}%")).w(px(39.)).text_right())
+                        .child(
+                            text(format!("{pct:.0}%"))
+                                .w(px(39.))
+                                .text_right()
+                                .text_color(rgb(INK)),
+                        )
                     }),
             )
             .when(!compact, |el| {
@@ -627,7 +672,6 @@ impl Workspace {
         }
         let count = running + queued + paused_count + attention;
         let paused = running + queued == 0;
-        let width = if compact { 106. } else { 155. };
         let tabs = h_flex()
             .h(px(49.))
             .px_4()
@@ -635,26 +679,18 @@ impl Workspace {
             .gap_3()
             .text_size(px(13.))
             .child(
-                Button::new("transfers")
-                    .ghost()
+                TabBar::new("queue-tabs")
+                    .underline()
                     .small()
-                    .icon(I::ArrowRightLeft)
-                    .label(format!("Transfers   {count}"))
-                    .when(!self.history, |el| el.text_color(rgb(AMBER)))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.history = false;
-                        s.collapsed = false;
-                        cx.notify()
-                    })),
-            )
-            .child(
-                Button::new("history")
-                    .ghost()
-                    .small()
-                    .label("History")
-                    .when(self.history, |el| el.text_color(rgb(AMBER)))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.history = true;
+                    .selected_index(usize::from(self.history))
+                    .child(
+                        Tab::new()
+                            .prefix(icon(I::ArrowRightLeft))
+                            .label(format!("Transfers ({count})")),
+                    )
+                    .child(Tab::new().label("History"))
+                    .on_click(cx.listener(|s, index: &usize, _, cx| {
+                        s.history = *index == 1;
                         s.collapsed = false;
                         cx.notify()
                     })),
@@ -712,21 +748,56 @@ impl Workspace {
                     cx.notify()
                 })),
             );
+        let queue = v_flex()
+            .flex_shrink_0()
+            .bg(rgb(0x17191c))
+            .border_t_1()
+            .border_color(rgb(LINE))
+            .child(tabs);
+        if self.collapsed {
+            return queue.h(px(50.));
+        }
+        if indices.is_empty() {
+            let message = if self.history {
+                "No completed transfers"
+            } else if self.panes.iter().any(|pane| pane.location.is_none()) {
+                "Open a location in each pane to transfer files."
+            } else if self
+                .panes
+                .iter()
+                .any(|pane| pane.location.as_ref().is_some_and(Location::is_root))
+            {
+                "Open a bucket to transfer files."
+            } else {
+                "Select files and press F5, or drag them to the other pane."
+            };
+            return queue.h(px(96.)).child(
+                h_flex()
+                    .flex_1()
+                    .justify_center()
+                    .border_t_1()
+                    .border_color(rgb(LINE))
+                    .text_color(rgb(MUTED))
+                    .text_size(px(13.))
+                    .child(message),
+            );
+        }
+        let width = px(if compact { 120. } else { 155. });
         let head = h_flex()
             .h(px(32.))
             .flex_shrink_0()
             .px_4()
             .gap_3()
-            .bg(rgb(0x202327))
+            .bg(rgb(HEADER))
             .border_y_1()
             .border_color(rgb(LINE))
             .text_size(px(12.))
             .text_color(rgb(SUB))
             .font_weight(FontWeight::SEMIBOLD)
             .child(text("File name").flex_1())
-            .child(text("Route").w(px(width)))
-            .child(text("Status").w(px(if compact { 96. } else { 135. })))
-            .child(text("Progress").w(px(width)))
+            .child(text("Route").w(width))
+            .child(text("Status").w(px(STATUS_WIDTH)))
+            .child(text("Progress").w(width))
             .when(!compact, |el| {
                 el.child(text("Speed").w(px(100.)).text_right())
                     .child(text("ETA").w(px(72.)).text_right())
@@ -737,7 +808,7 @@ impl Workspace {
             .flex_shrink_0()
             .px_4()
             .gap_4()
-            .bg(rgb(0x1b1e22))
+            .bg(rgb(FOOTER))
             .border_t_1()
             .border_color(rgb(LINE))
             .text_size(px(12.))
@@ -764,51 +835,22 @@ impl Workspace {
             .child(div().flex_1())
             .child(text(format!("Upload  {}/s", bytes(up))))
             .child(text(format!("Download  {}/s", bytes(down))));
-        let height = if self.collapsed {
-            50.
-        } else if indices.is_empty() {
-            164.
-        } else if short {
-            200.
-        } else {
-            323.
-        };
-        v_flex()
-            .h(px(height))
-            .flex_shrink_0()
-            .bg(rgb(0x17191c))
-            .border_t_1()
-            .border_color(rgb(LINE))
-            .child(tabs)
-            .when(!self.collapsed, |el| {
-                let content = if indices.is_empty() {
-                    h_flex()
-                        .flex_1()
-                        .justify_center()
-                        .text_color(rgb(MUTED))
-                        .text_size(px(13.))
-                        .child(if self.history {
-                            "No completed transfers"
-                        } else {
-                            "Select files above or drop them into a destination folder"
-                        })
-                        .into_any_element()
-                } else {
-                    uniform_list(
-                        "transfer-list",
-                        indices.len(),
-                        cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                            range
-                                .map(|index| s.job_row(indices[index], compact, cx))
-                                .collect()
-                        }),
-                    )
-                    .flex_1()
-                    .min_h_0()
-                    .into_any_element()
-                };
-                el.child(head).child(content).child(foot)
-            })
+        let content = uniform_list(
+            "transfer-list",
+            indices.len(),
+            cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .map(|index| s.job_row(indices[index], compact, width, cx))
+                    .collect()
+            }),
+        )
+        .flex_1()
+        .min_h_0();
+        queue
+            .h(px(if short { 200. } else { 323. }))
+            .child(head)
+            .child(content)
+            .child(foot)
     }
 }
 

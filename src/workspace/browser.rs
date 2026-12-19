@@ -1,5 +1,10 @@
 use super::*;
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_component::scroll::ScrollableElement;
+
+const SIZE_WIDTH: f32 = 82.;
+const MODIFIED_WIDTH: f32 = 132.;
+const SELECTED_NAME: u32 = 0xffdc9b;
 
 struct Drag {
     side: usize,
@@ -41,30 +46,48 @@ pub(super) fn file_icon(item: &Entry) -> Icon {
     icon(name).text_color(rgb(color))
 }
 
+fn navigation_button(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(name)
+        .tab_index(0)
+        .cursor_pointer()
+        .border_1()
+        .border_color(transparent_black())
+        .focus_visible(|el| el.border_color(rgb(AMBER)))
+}
+
 fn side_item(
     id: impl Into<ElementId>,
     i: I,
     name: impl Into<SharedString>,
     selected: bool,
-) -> Stateful<Div> {
+) -> Button {
     let name = name.into();
-    h_flex()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(name.clone())
+    let bucket = matches!(i, I::Cylinder);
+    Button::new(id)
+        .ghost()
+        .accessibility_label(name.clone())
+        .tooltip(name.clone())
         .h(px(35.))
+        .flex_shrink_0()
         .px_2()
-        .gap_2()
-        .rounded_md()
-        .cursor_pointer()
-        .hover(|el| el.bg(rgb(HOVER)))
+        .text_color(rgb(0xd9dce2))
+        .when(bucket, |el| el.pl(px(32.)).h(px(32.)))
         .when(selected, |el| {
             el.bg(rgb(0x393127))
                 .text_color(rgb(AMBER))
                 .font_weight(FontWeight::SEMIBOLD)
         })
-        .child(icon(i))
-        .child(text(name).flex_1())
+        .child(icon(i).text_color(rgb(if selected { AMBER } else { SUB })))
+        .child(
+            text(name)
+                .flex_1()
+                .min_w_0()
+                .text_ellipsis_middle()
+                .when(bucket, |el| el.text_size(px(13.))),
+        )
 }
 fn heading(label: &'static str) -> Div {
     h_flex()
@@ -72,6 +95,7 @@ fn heading(label: &'static str) -> Div {
         .mb_1()
         .px_2()
         .h(px(26.))
+        .flex_shrink_0()
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(MUTED))
@@ -81,14 +105,21 @@ fn heading(label: &'static str) -> Div {
 impl Workspace {
     pub(super) fn sidebar(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
         let home = dirs::home_dir().unwrap_or_default();
+        let current = self.panes[self.active]
+            .location
+            .as_ref()
+            .map(Location::bookmark);
+        let at_home = matches!(&current, Some(Bookmark::Local(p)) if p == &home);
         let mut list = v_flex()
+            .px(px(10.))
+            .pb_1()
+            .overflow_y_scrollbar()
             .id("side-list")
-            .overflow_y_scroll()
             .flex_1()
             .min_h_0()
-            .child(heading("LOCATIONS"))
+            .child(heading("Locations"))
             .child(
-                side_item("home", I::HardDrive, "This computer", false).on_click(cx.listener(
+                side_item("home", I::HardDrive, "This computer", at_home).on_click(cx.listener(
                     move |s, _, _, cx| s.navigate(s.active, Location::Local(home.clone()), cx),
                 )),
             )
@@ -101,7 +132,7 @@ impl Workspace {
                     .on_click(cx.listener(|s, _, w, cx| s.choose_local(s.active, w, cx))),
             )
             .child(
-                heading("CONNECTIONS").child(
+                heading("Connections").child(
                     tool("connection", I::Plus, "Add connection")
                         .on_click(cx.listener(|s, _, w, cx| s.connection(None, w, cx))),
                 ),
@@ -118,12 +149,13 @@ impl Workspace {
             let buckets = self.buckets.get(&p.id);
             list = list.child(
                 h_flex()
+                    .flex_shrink_0()
                     .child(
                         side_item(("connect", i), I::Cloud, p.name.clone(), false)
                             .flex_1()
                             .min_w_0()
                             .when(online, |el| {
-                                el.child(icon(I::Check).text_color(rgb(0x7ed4b5)).size(px(14.)))
+                                el.child(icon(I::Check).text_color(rgb(MINT)).size(px(14.)))
                             })
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 let target = if s.panes[1].location.is_none() {
@@ -156,8 +188,6 @@ impl Workspace {
                             b.clone(),
                             active,
                         )
-                        .pl(px(32.))
-                        .text_size(px(13.))
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.navigate(
                                 s.active,
@@ -170,7 +200,7 @@ impl Workspace {
             }
         }
         list = list.child(
-            heading("BOOKMARKS").child(
+            heading("Bookmarks").child(
                 tool("bookmark", I::Star, "Bookmark current location")
                     .on_click(cx.listener(|s, _, _, cx| s.bookmark(cx))),
             ),
@@ -201,11 +231,17 @@ impl Workspace {
             };
             list = list.child(
                 h_flex()
+                    .flex_shrink_0()
                     .child(
-                        side_item(("mark", i), I::Folder, label, false)
-                            .flex_1()
-                            .min_w_0()
-                            .on_click(cx.listener(move |s, _, w, cx| s.visit(mark.clone(), w, cx))),
+                        side_item(
+                            ("mark", i),
+                            I::Folder,
+                            label,
+                            current.as_ref() == Some(bookmark),
+                        )
+                        .flex_1()
+                        .min_w_0()
+                        .on_click(cx.listener(move |s, _, w, cx| s.visit(mark.clone(), w, cx))),
                     )
                     .child(
                         tool(("unmark", i), I::X, "Remove bookmark").on_click(cx.listener(
@@ -224,9 +260,16 @@ impl Workspace {
             .bg(rgb(PANEL))
             .border_r_1()
             .border_color(rgb(LINE))
-            .p(px(10.))
-            .text_color(rgb(0xd9dce2))
+            .pb_2()
             .child(list)
+            .child(
+                div()
+                    .h(px(1.))
+                    .flex_shrink_0()
+                    .mx(px(10.))
+                    .my_2()
+                    .bg(rgb(LINE)),
+            )
             .child(
                 side_item(
                     "jobs",
@@ -238,6 +281,7 @@ impl Workspace {
                     },
                     false,
                 )
+                .mx(px(10.))
                 .on_click(cx.listener(|s, _, w, cx| {
                     if s.comparing.is_some() {
                         s.sync(w, cx)
@@ -248,6 +292,7 @@ impl Workspace {
             )
             .child(
                 side_item("settings", I::Settings2, "Settings", false)
+                    .mx(px(10.))
                     .on_click(cx.listener(|s, _, w, cx| s.preferences(w, cx))),
             )
     }
@@ -424,6 +469,8 @@ impl Workspace {
         let revision = pane.revision;
         let item = &pane.rows[index];
         let selected = pane.selected.contains(&index);
+        let source = selected && side == self.active;
+        let detail = if source { SELECTED_NAME } else { SUB };
         let date = item
             .modified
             .map(|ts| {
@@ -448,33 +495,35 @@ impl Workspace {
             .aria_selected(selected)
             .when(!selected, |el| el.hover(|el| el.bg(rgb(HOVER))))
             .when(selected, |el| {
-                el.bg(rgb(if side == self.active {
-                    0x483923
-                } else {
-                    0x303238
-                }))
-                .text_color(rgb(0xffdc9b))
+                el.bg(rgb(if source { 0x483923 } else { 0x303238 }))
+                    .text_color(rgb(SELECTED_NAME))
             })
             .child(file_icon(item))
-            .child(text(name.clone()).text_ellipsis_middle().flex_1().min_w_0())
+            .child(
+                text(name.clone())
+                    .text_ellipsis_middle()
+                    .flex_1()
+                    .min_w_0()
+                    .when(selected, |el| el.font_weight(FontWeight::SEMIBOLD)),
+            )
             .child(
                 text(if item.kind == Kind::File {
                     bytes(item.size)
                 } else {
                     "—".into()
                 })
-                .w(px(82.))
+                .w(px(SIZE_WIDTH))
                 .text_right()
                 .text_size(px(13.))
-                .text_color(rgb(SUB)),
+                .text_color(rgb(detail)),
             )
             .when(!compact, |el| {
                 el.child(
                     text(date)
-                        .w(px(132.))
+                        .w(px(MODIFIED_WIDTH))
                         .text_right()
                         .text_size(px(13.))
-                        .text_color(rgb(SUB)),
+                        .text_color(rgb(detail)),
                 )
             })
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
@@ -561,13 +610,16 @@ impl Workspace {
         let loc = pane.location.as_ref();
         let active = self.active == side;
         let mut path = h_flex()
-            .h(px(55.))
+            .h(px(52.))
             .flex_shrink_0()
             .px_2()
             .gap_1()
             .text_color(rgb(SUB))
             .border_b_1()
-            .border_color(rgb(if active { AMBER } else { LINE }))
+            .border_color(rgb(LINE))
+            .when(active, |el| {
+                el.bg(rgb(PANEL)).border_b_2().border_color(rgb(AMBER))
+            })
             .child(
                 tool(("back", side), I::ChevronLeft, "Back")
                     .disabled(pane.back.is_empty())
@@ -590,7 +642,12 @@ impl Workspace {
                             if p.as_os_str().is_empty() {
                                 "Home".into()
                             } else {
-                                format!("Home / {}", p.display())
+                                format!(
+                                    "Home / {}",
+                                    p.display()
+                                        .to_string()
+                                        .replace(std::path::MAIN_SEPARATOR, " / ")
+                                )
                             }
                         })
                         .unwrap_or_else(|| dir.display().to_string());
@@ -627,22 +684,33 @@ impl Workspace {
                     }
                 }
             };
+            let separators = ['/', std::path::MAIN_SEPARATOR];
+            let start = label
+                .trim_end_matches(separators)
+                .rfind(separators)
+                .map_or(0, |i| i + 1);
+            let current = start..label.len();
             path = path
                 .child(
-                    h_flex()
-                        .id(("address", side))
-                        .role(Role::Button)
-                        .aria_label(format!("Open location: {label}"))
+                    navigation_button(("address", side), format!("Open location: {label}"))
                         .gap_2()
                         .flex_1()
                         .min_w_0()
                         .px_1()
                         .h(px(32.))
-                        .cursor_pointer()
                         .rounded_sm()
                         .hover(|el| el.bg(rgb(HOVER)))
-                        .child(icon(symbol))
-                        .child(text(label).text_color(rgb(INK)).text_ellipsis_start())
+                        .child(icon(symbol).when(active, |el| el.text_color(rgb(AMBER))))
+                        .child(div().min_w_0().truncate().text_ellipsis_start().child(
+                            StyledText::new(label).with_highlights([(
+                                current,
+                                HighlightStyle {
+                                    color: Some(rgb(INK).into()),
+                                    font_weight: Some(FontWeight::SEMIBOLD),
+                                    ..Default::default()
+                                },
+                            )]),
+                        ))
                         .on_click(cx.listener(move |s, _, w, cx| s.address(side, w, cx))),
                 )
                 .when(
@@ -662,7 +730,7 @@ impl Workspace {
                         .on_click(cx.listener(move |s, _, _, cx| s.reload(side, cx))),
                 );
         } else {
-            path = path.child(text("Choose a location").flex_1());
+            path = path.child(text("Choose a location").flex_1().px_1());
         }
         path = path.child(tool(("new-tab", side), I::Plus, "Open a new tab").on_click(
             cx.listener(move |s, _, w, cx| {
@@ -675,7 +743,7 @@ impl Workspace {
             .flex_shrink_0()
             .px(px(18.))
             .gap_2()
-            .bg(rgb(0x202327))
+            .bg(rgb(HEADER))
             .border_b_1()
             .border_color(rgb(LINE))
             .text_size(px(12.))
@@ -686,40 +754,41 @@ impl Workspace {
                 continue;
             }
             headings = headings.child(
-                h_flex()
-                    .id((if side == 0 { "sort-l" } else { "sort-r" }, i))
-                    .role(Role::Button)
-                    .aria_label(format!("Sort by {label}"))
-                    .when(i == 0, |el| el.flex_1())
-                    .when(i > 0, |el| {
-                        el.w(px(if i == 1 { 82. } else { 132. })).justify_end()
-                    })
-                    .gap_1()
-                    .h_full()
-                    .cursor_pointer()
-                    .hover(|el| el.text_color(rgb(INK)))
-                    .child(label)
-                    .when(i == pane.sort, |el| {
-                        el.child(
-                            icon(if pane.descending {
-                                I::ArrowDown
-                            } else {
-                                I::ArrowUp
-                            })
-                            .size(px(13.)),
-                        )
-                    })
-                    .on_click(cx.listener(move |s, _, _, cx| {
-                        let p = &mut s.panes[side];
-                        p.descending = i == p.sort && !p.descending;
-                        p.sort = i;
-                        let keep = p.selection();
-                        p.sort(keep);
-                        if let Some(row) = p.anchor {
-                            p.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-                        }
-                        cx.notify()
-                    })),
+                navigation_button(
+                    (if side == 0 { "sort-l" } else { "sort-r" }, i),
+                    format!("Sort by {label}"),
+                )
+                .when(i == 0, |el| el.flex_1())
+                .when(i > 0, |el| {
+                    el.w(px(if i == 1 { SIZE_WIDTH } else { MODIFIED_WIDTH }))
+                        .justify_end()
+                })
+                .gap_1()
+                .h_full()
+                .hover(|el| el.text_color(rgb(INK)))
+                .when(i == 0, |el| el.child(label))
+                .when(i == pane.sort, |el| {
+                    el.text_color(rgb(INK)).child(
+                        icon(if pane.descending {
+                            I::ArrowDown
+                        } else {
+                            I::ArrowUp
+                        })
+                        .size(px(13.)),
+                    )
+                })
+                .when(i != 0, |el| el.child(label))
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    let p = &mut s.panes[side];
+                    p.descending = i == p.sort && !p.descending;
+                    p.sort = i;
+                    let keep = p.selection();
+                    p.sort(keep);
+                    if let Some(row) = p.anchor {
+                        p.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                    }
+                    cx.notify()
+                })),
             );
         }
         let content = if count > 0 {
@@ -748,12 +817,15 @@ impl Workspace {
                 .text_color(rgb(SUB));
             if loc.is_none() {
                 empty = empty
-                    .child(icon(I::Cloud).size(px(28.)))
+                    .child(icon(I::Cloud).size(px(32.)))
                     .child(
-                        text("Connect to a server")
+                        text("Open a folder or connect to a server")
                             .text_color(rgb(INK))
                             .font_weight(FontWeight::SEMIBOLD),
                     )
+                    .when(self.sidebar && !self.settings.profiles.is_empty(), |el| {
+                        el.child(text("Saved connections are in the sidebar.").text_size(px(13.)))
+                    })
                     .child(
                         Button::new(("start", side))
                             .primary()
@@ -767,17 +839,25 @@ impl Workspace {
                     .child(
                         Button::new(("pick-local", side))
                             .ghost()
+                            .icon(I::FolderOpen)
                             .label("Open local folder")
                             .on_click(cx.listener(move |s, _, w, cx| s.choose_local(side, w, cx))),
                     );
             } else if let Some(err) = &pane.error {
                 empty = empty
                     .child(
+                        h_flex()
+                            .gap_2()
+                            .text_color(rgb(WARN))
+                            .child(icon(I::TriangleAlert))
+                            .child("Couldn’t load this location"),
+                    )
+                    .child(
                         div()
                             .id(("list-error", side))
                             .max_h(px(88.))
                             .overflow_y_scroll()
-                            .text_color(rgb(WARN))
+                            .text_color(rgb(SUB))
                             .text_size(px(13.))
                             .child(err.clone()),
                     )
@@ -787,33 +867,18 @@ impl Workspace {
                             .on_click(cx.listener(move |s, _, _, cx| s.reload(side, cx))),
                     );
             } else {
-                empty = empty.child(if pane.loading.is_some() {
-                    "Loading…"
+                let (symbol, message) = if pane.loading.is_some() {
+                    (I::RefreshCw, "Loading items…")
                 } else if !pane.filter.is_empty() {
-                    "No matching items"
+                    (I::Search, "No matches. Try a different filter.")
                 } else if loc.is_some_and(Location::is_root) {
-                    "No buckets"
+                    (I::Cylinder, "No buckets in this connection")
                 } else {
-                    "This folder is empty"
-                });
+                    (I::FolderOpen, "This folder is empty")
+                };
+                empty = empty.child(icon(symbol).size(px(24.))).child(message);
             }
             empty.into_any_element()
-        };
-        let selected = pane.selected.len();
-        let summary = if selected == 0 {
-            quantity(count as u64, "item")
-        } else {
-            format!(
-                "{selected} selected  ·  {}",
-                bytes(
-                    pane.selected
-                        .iter()
-                        .map(|&i| &pane.rows[i])
-                        .filter(|e| e.kind == Kind::File)
-                        .map(|e| e.size)
-                        .sum()
-                )
-            )
         };
         v_flex()
             .id(("pane", side))
@@ -866,21 +931,29 @@ impl Workspace {
                         ),
                 )
             })
-            .child(headings)
+            .when(loc.is_some(), |el| el.child(headings))
             .child(content)
-            .child(
-                h_flex()
-                    .h(px(40.))
-                    .flex_shrink_0()
-                    .px(px(18.))
-                    .gap_2()
-                    .bg(rgb(0x1b1e22))
-                    .border_t_1()
-                    .border_color(rgb(LINE))
-                    .text_size(px(12.))
-                    .text_color(rgb(SUB))
-                    .child(text(summary).flex_shrink_0())
-                    .child(text(footer_info).flex_1().text_right()),
-            )
+            .when(loc.is_some(), |el| {
+                el.child(
+                    h_flex()
+                        .h(px(40.))
+                        .flex_shrink_0()
+                        .px(px(18.))
+                        .gap_2()
+                        .bg(rgb(FOOTER))
+                        .border_t_1()
+                        .border_color(rgb(LINE))
+                        .text_size(px(12.))
+                        .text_color(rgb(SUB))
+                        .child(text(pane.summary()).flex_shrink_0().when(
+                            !pane.selected.is_empty(),
+                            |el| {
+                                el.font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(if active { AMBER } else { INK }))
+                            },
+                        ))
+                        .child(text(footer_info).flex_1().text_right()),
+                )
+            })
     }
 }
