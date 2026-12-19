@@ -139,7 +139,40 @@ impl Form {
         }
     }
 
-    pub fn body(&self) -> Div {
+    fn pick_key(self: &Rc<Self>, w: &Window, cx: &mut App) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose private key".into()),
+        });
+        let weak = Rc::downgrade(self);
+        w.spawn(cx, async move |cx| {
+            let result = prompt.await.unwrap_or_else(|e| Err(e.into()));
+            let Some(form) = weak.upgrade() else { return };
+            let _ = cx.update(|w, cx| {
+                match result {
+                    Ok(Some(paths)) => {
+                        if let Some(path) = paths.first() {
+                            if let Some(path) = path.to_str() {
+                                form.key_file
+                                    .update(cx, |f, cx| f.set_value(path.to_string(), w, cx));
+                                form.error.borrow_mut().clear();
+                            } else {
+                                *form.error.borrow_mut() = "Choose a key with a UTF-8 path".into();
+                            }
+                        }
+                    }
+                    Ok(None) => (),
+                    Err(e) => *form.error.borrow_mut() = error_message(&e),
+                }
+                w.refresh();
+            });
+        })
+        .detach();
+    }
+
+    pub fn body(self: &Rc<Self>) -> Div {
         if let Some(key) = self.challenge.borrow().as_ref() {
             return v_flex().gap_3()
                 .child(text(format!("{}:{}", key.host, key.port)).text_ellipsis_middle())
@@ -164,17 +197,19 @@ impl Form {
         if let Some(protocol) = self.kind() {
             let key = protocol == Protocol::Sftp && self.key_auth.get();
             let port = match protocol {
-                Protocol::Sftp => "Port · 22",
-                Protocol::ImplicitFtps => "Port · 990",
-                _ => "Port · 21",
+                Protocol::Sftp => "Port · default 22",
+                Protocol::ImplicitFtps => "Port · default 990",
+                _ => "Port · default 21",
             };
             body = body
+                .when(protocol == Protocol::Ftp, |el| el.child(div().text_size(px(13.)).text_color(rgb(WARN))
+                    .child("FTP sends passwords and files in plain text. Use FTPS or SFTP for encryption.")))
                 .child(field("Connection name", &self.name))
                 .child(
                     h_flex()
                         .gap_3()
                         .child(field("Host", &self.host))
-                        .child(div().w(px(118.)).child(field(port, &self.port))),
+                        .child(div().w(px(130.)).child(field(port, &self.port))),
                 )
                 .child(
                     h_flex()
@@ -190,8 +225,20 @@ impl Form {
                     |el| el.child(check("implicit", "Use implicit TLS", &self.implicit)),
                 );
             if key {
+                let form = self.clone();
                 body = body
-                    .child(field("Private key file", &self.key_file))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_end()
+                            .child(field("Private key file", &self.key_file))
+                            .child(
+                                Button::new("pick-key")
+                                    .label("Browse…")
+                                    .disabled(self.pending.get())
+                                    .on_click(move |_, w, cx| form.pick_key(w, cx)),
+                            ),
+                    )
                     .child(field("Key passphrase", &self.passphrase));
             } else {
                 body = body.child(field("Password", &self.passwords[self.protocol.get() - 1]));
@@ -206,19 +253,12 @@ impl Form {
                 &self.remember,
             ));
             let hint = match protocol {
-                Protocol::Ftp => {
-                    "FTP sends passwords and files in plain text. Use FTPS or SFTP for encryption."
-                }
+                Protocol::Ftp => return body,
                 Protocol::Sftp => "ObjectWatch checks the SSH host key before signing in.",
                 Protocol::Ftps => "Explicit TLS protects the connection and file transfers.",
                 Protocol::ImplicitFtps => "TLS starts as soon as the server connects.",
             };
-            return body.child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(rgb(if protocol == Protocol::Ftp { WARN } else { SUB }))
-                    .child(hint),
-            );
+            return body.child(div().text_size(px(13.)).text_color(rgb(SUB)).child(hint));
         }
         let [endpoint, region, bucket, aws_profile, access, secret, token] = &self.aws;
         let hint = if self.remember.get() && self.original.stored_key {
