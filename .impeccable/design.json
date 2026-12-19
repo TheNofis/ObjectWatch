@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T02:01:03.041Z",
+  "title": "ObjectWatch design system",
+  "extensions": {
+    "colorMeta": {
+      "amber": {
+        "role": "primary",
+        "displayName": "Signal amber",
+        "tonalRamp": ["oklch(15% 0.0286 77.8)", "oklch(26% 0.0601 77.8)", "oklch(38% 0.0959 77.8)", "oklch(49% 0.1246 77.8)", "oklch(61% 0.1432 77.8)", "oklch(72% 0.1289 77.8)", "oklch(84% 0.0916 77.8)", "oklch(95% 0.0286 77.8)"]
+      },
+      "amber-hover": {
+        "role": "primary",
+        "displayName": "Light amber",
+        "tonalRamp": ["oklch(15% 0.0235 80.9)", "oklch(26% 0.0494 80.9)", "oklch(38% 0.0788 80.9)", "oklch(49% 0.1023 80.9)", "oklch(61% 0.1176 80.9)", "oklch(72% 0.1058 80.9)", "oklch(84% 0.0753 80.9)", "oklch(95% 0.0235 80.9)"]
+      },
+      "amber-active": {
+        "role": "primary",
+        "displayName": "Deep amber",
+        "tonalRamp": ["oklch(15% 0.0279 74.0)", "oklch(26% 0.0586 74.0)", "oklch(38% 0.0935 74.0)", "oklch(49% 0.1215 74.0)", "oklch(61% 0.1396 74.0)", "oklch(72% 0.1257 74.0)", "oklch(84% 0.0894 74.0)", "oklch(95% 0.0279 74.0)"]
+      },
+      "on-amber": {
+        "role": "primary",
+        "displayName": "Dark brown",
+        "tonalRamp": ["oklch(15% 0.0061 76.2)", "oklch(26% 0.0128 76.2)", "oklch(38% 0.0204 76.2)", "oklch(49% 0.0265 76.2)", "oklch(61% 0.0305 76.2)", "oklch(72% 0.0274 76.2)", "oklch(84% 0.0195 76.2)", "oklch(95% 0.0061 76.2)"]
+      },
+      "coral": {
+        "role": "secondary",
+        "displayName": "Coral",
+        "tonalRamp": ["oklch(15% 0.0244 33.4)", "oklch(26% 0.0513 33.4)", "oklch(38% 0.0818 33.4)", "oklch(49% 0.1062 33.4)", "oklch(61% 0.1221 33.4)", "oklch(72% 0.1099 33.4)", "oklch(84% 0.0781 33.4)", "oklch(95% 0.0244 33.4)"]
+      },
+      "mint": {
+        "role": "secondary",
+        "displayName": "Mint",
+        "tonalRamp": ["oklch(15% 0.0191 168.8)", "oklch(26% 0.0401 168.8)", "oklch(38% 0.0639 168.8)", "oklch(49% 0.0830 168.8)", "oklch(61% 0.0954 168.8)", "oklch(72% 0.0858 168.8)", "oklch(84% 0.0610 168.8)", "oklch(95% 0.0191 168.8)"]
+      },
+      "graphite": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "tonalRamp": ["oklch(15% 0.0014 258.4)", "oklch(26% 0.0028 258.4)", "oklch(38% 0.0045 258.4)", "oklch(49% 0.0059 258.4)", "oklch(61% 0.0068 258.4)", "oklch(72% 0.0061 258.4)", "oklch(84% 0.0043 258.4)", "oklch(95% 0.0014 258.4)"]
+      },
+      "queue": {
+        "role": "neutral",
+        "displayName": "Queue graphite",
+        "tonalRamp": ["oklch(15% 0.0013 258.4)", "oklch(26% 0.0028 258.4)", "oklch(38% 0.0045 258.4)", "oklch(49% 0.0058 258.4)", "oklch(61% 0.0067 258.4)", "oklch(72% 0.0060 258.4)", "oklch(84% 0.0043 258.4)", "oklch(95% 0.0013 258.4)"]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Sidebar charcoal",
+        "tonalRamp": ["oklch(15% 0.0017 264.4)", "oklch(26% 0.0035 264.4)", "oklch(38% 0.0056 264.4)", "oklch(49% 0.0072 264.4)", "oklch(61% 0.0083 264.4)", "oklch(72% 0.0075 264.4)", "oklch(84% 0.0053 264.4)", "oklch(95% 0.0017 264.4)"]
+      },
+      "footer": {
+        "role": "neutral",
+        "displayName": "Summary charcoal",
+        "tonalRamp": ["oklch(15% 0.0018 255.6)", "oklch(26% 0.0038 255.6)", "oklch(38% 0.0060 255.6)", "oklch(49% 0.0078 255.6)", "oklch(61% 0.0089 255.6)", "oklch(72% 0.0080 255.6)", "oklch(84% 0.0057 255.6)", "oklch(95% 0.0018 255.6)"]
+      },
+      "bar": {
+        "role": "neutral",
+        "displayName": "Toolbar charcoal",
+        "tonalRamp": ["oklch(15% 0.0016 264.4)", "oklch(26% 0.0034 264.4)", "oklch(38% 0.0055 264.4)", "oklch(49% 0.0071 264.4)", "oklch(61% 0.0082 264.4)", "oklch(72% 0.0074 264.4)", "oklch(84% 0.0052 264.4)", "oklch(95% 0.0016 264.4)"]
+      },
+      "header": {
+        "role": "neutral",
+        "displayName": "Column charcoal",
+        "tonalRamp": ["oklch(15% 0.0017 255.6)", "oklch(26% 0.0037 255.6)", "oklch(38% 0.0059 255.6)", "oklch(49% 0.0076 255.6)", "oklch(61% 0.0087 255.6)", "oklch(72% 0.0079 255.6)", "oklch(84% 0.0056 255.6)", "oklch(95% 0.0017 255.6)"]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover gray",
+        "tonalRamp": ["oklch(15% 0.0020 260.7)", "oklch(26% 0.0042 260.7)", "oklch(38% 0.0067 260.7)", "oklch(49% 0.0087 260.7)", "oklch(61% 0.0101 260.7)", "oklch(72% 0.0090 260.7)", "oklch(84% 0.0064 260.7)", "oklch(95% 0.0020 260.7)"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider gray",
+        "tonalRamp": ["oklch(15% 0.0016 255.6)", "oklch(26% 0.0034 255.6)", "oklch(38% 0.0055 255.6)", "oklch(49% 0.0071 255.6)", "oklch(61% 0.0082 255.6)", "oklch(72% 0.0074 255.6)", "oklch(84% 0.0052 255.6)", "oklch(95% 0.0016 255.6)"]
+      },
+      "row-line": {
+        "role": "neutral",
+        "displayName": "Row divider",
+        "tonalRamp": ["oklch(15% 0.0020 260.7)", "oklch(26% 0.0042 260.7)", "oklch(38% 0.0067 260.7)", "oklch(49% 0.0087 260.7)", "oklch(61% 0.0100 260.7)", "oklch(72% 0.0090 260.7)", "oklch(84% 0.0064 260.7)", "oklch(95% 0.0020 260.7)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Warm white",
+        "tonalRamp": ["oklch(15% 0.0017 84.6)", "oklch(26% 0.0036 84.6)", "oklch(38% 0.0058 84.6)", "oklch(49% 0.0075 84.6)", "oklch(61% 0.0086 84.6)", "oklch(72% 0.0078 84.6)", "oklch(84% 0.0055 84.6)", "oklch(95% 0.0017 84.6)"]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Silver",
+        "tonalRamp": ["oklch(15% 0.0029 258.4)", "oklch(26% 0.0060 258.4)", "oklch(38% 0.0096 258.4)", "oklch(49% 0.0125 258.4)", "oklch(61% 0.0144 258.4)", "oklch(72% 0.0129 258.4)", "oklch(84% 0.0092 258.4)", "oklch(95% 0.0029 258.4)"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted silver",
+        "tonalRamp": ["oklch(15% 0.0032 260.7)", "oklch(26% 0.0067 260.7)", "oklch(38% 0.0106 260.7)", "oklch(49% 0.0138 260.7)", "oklch(61% 0.0158 260.7)", "oklch(72% 0.0143 260.7)", "oklch(84% 0.0101 260.7)", "oklch(95% 0.0032 260.7)"]
+      },
+      "bucket": {
+        "role": "neutral",
+        "displayName": "Open bucket",
+        "tonalRamp": ["oklch(15% 0.0041 73.2)", "oklch(26% 0.0086 73.2)", "oklch(38% 0.0138 73.2)", "oklch(49% 0.0179 73.2)", "oklch(61% 0.0206 73.2)", "oklch(72% 0.0185 73.2)", "oklch(84% 0.0132 73.2)", "oklch(95% 0.0041 73.2)"]
+      },
+      "selection": {
+        "role": "neutral",
+        "displayName": "Source selection",
+        "tonalRamp": ["oklch(15% 0.0081 76.4)", "oklch(26% 0.0171 76.4)", "oklch(38% 0.0272 76.4)", "oklch(49% 0.0353 76.4)", "oklch(61% 0.0406 76.4)", "oklch(72% 0.0366 76.4)", "oklch(84% 0.0260 76.4)", "oklch(95% 0.0081 76.4)"]
+      },
+      "inactive-selection": {
+        "role": "neutral",
+        "displayName": "Inactive selection",
+        "tonalRamp": ["oklch(15% 0.0022 271.1)", "oklch(26% 0.0046 271.1)", "oklch(38% 0.0074 271.1)", "oklch(49% 0.0096 271.1)", "oklch(61% 0.0110 271.1)", "oklch(72% 0.0099 271.1)", "oklch(84% 0.0071 271.1)", "oklch(95% 0.0022 271.1)"]
+      },
+      "selected-name": {
+        "role": "neutral",
+        "displayName": "Pale gold",
+        "tonalRamp": ["oklch(15% 0.0182 82.5)", "oklch(26% 0.0381 82.5)", "oklch(38% 0.0609 82.5)", "oklch(49% 0.0790 82.5)", "oklch(61% 0.0908 82.5)", "oklch(72% 0.0817 82.5)", "oklch(84% 0.0581 82.5)", "oklch(95% 0.0182 82.5)"]
+      }
+    },
+    "typographyMeta": {
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Application name in the title bar."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Filenames and primary navigation."
+      },
+      "detail": {
+        "displayName": "Detail",
+        "purpose": "Metadata, routes and field labels."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Table columns and sidebar groups."
+      },
+      "summary": {
+        "displayName": "Summary",
+        "purpose": "Pane and queue totals."
+      }
+    },
+    "shadows": [
+      {
+        "name": "dialog",
+        "value": "0 20px 25px -5px rgb(0 0 0 / 10%), 0 8px 10px -6px rgb(0 0 0 / 10%)",
+        "purpose": "Separate an open dialog from the dimmed workspace."
+      }
+    ],
+    "motion": [
+      {
+        "name": "progress",
+        "value": "180ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "GPUI Component interpolates progress updates."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-width",
+        "value": "1150px"
+      },
+      {
+        "name": "short-height",
+        "value": "730px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Upload",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The arrow points from the source pane to the destination.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\"><svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> </svg>Upload</button>",
+      "css": ".ds-button-primary{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0px 8px;font:14px/1.25 system-ui;border:1px solid transparent;border-radius:6px;color:#211708;background:#ffbf52}.ds-button-primary:hover{background:#ffcf79}.ds-button-primary:active{background:#e4a139}.ds-button-primary:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    },
+    {
+      "name": "New folder",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "A secondary command in the title bar.",
+      "html": "<button type=\"button\" class=\"ds-button-ghost\"><svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M12 10v6\" /> <path d=\"M9 13h6\" /> <path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" /> </svg>New folder</button>",
+      "css": ".ds-button-ghost{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0px 8px;font:14px/1.25 system-ui;border:1px solid transparent;border-radius:6px;color:#fafafa;background:transparent}.ds-button-ghost:hover{background:#30333980}.ds-button-ghost:active{background:#2f2f2fb3}.ds-button-ghost:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    },
+    {
+      "name": "Resolve",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Open the choices for a file conflict in the queue.",
+      "html": "<button type=\"button\" class=\"ds-button-default\">Resolve</button>",
+      "css": ".ds-button-default{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0px 8px;font:14px/1.25 system-ui;border:1px solid #2f2f2f;border-radius:6px;color:#fafafa;background:#2f2f2f4d}.ds-button-default:hover{background:#2f2f2f80}.ds-button-default:active{background:#2f2f2fb3}.ds-button-default:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    },
+    {
+      "name": "Delete",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Confirm deletion after reviewing the affected objects.",
+      "html": "<button type=\"button\" class=\"ds-button-danger\">Delete</button>",
+      "css": ".ds-button-danger{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0px 10px;font:14px/1.25 system-ui;border:1px solid transparent;border-radius:6px;color:#f87171;background:#f8717133}.ds-button-danger:hover{background:#f871714d}.ds-button-danger:active{background:#f8717166}.ds-button-danger:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    },
+    {
+      "name": "Connection name",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Keep the field label above the editable value.",
+      "html": "<label class=\"ds-field\">Connection name<input value=\"Studio\"></label>",
+      "css": ".ds-field{display:grid;gap:4px;font:13px system-ui;color:#b6bcc5;background:#141619}.ds-field input{min-width:0;height:30px;padding:0 10px;border:1px solid #2f2f2f;border-radius:6px;background:#2f2f2f4d;color:#f1eee8;font:14px system-ui}.ds-field input:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    },
+    {
+      "name": "Open bucket",
+      "kind": "nav",
+      "refersTo": "bucket-open",
+      "description": "Indent a bucket beneath its connection and highlight it while either pane shows it.",
+      "html": "<button type=\"button\" class=\"ds-bucket\" aria-current=\"location\"><svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <ellipse cx=\"12\" cy=\"5\" rx=\"9\" ry=\"3\" /> <path d=\"M3 5v14a9 3 0 0 0 18 0V5\" /> </svg>studio-store</button>",
+      "css": ".ds-bucket{display:flex;align-items:center;gap:8px;width:100%;height:35px;padding:0 8px 0 32px;border:0;border-radius:6px;color:#ffbf52;background:#393127;font:600 13px system-ui;cursor:pointer}.ds-bucket:hover{background:#292c31}.ds-bucket:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    },
+    {
+      "name": "File selection",
+      "kind": "custom",
+      "refersTo": "file-row-selected",
+      "description": "The active and inactive panes retain their selections.",
+      "html": "<div class=\"ds-files\"><div><svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M7 3v18\" /> <path d=\"M3 7.5h4\" /> <path d=\"M3 12h18\" /> <path d=\"M3 16.5h4\" /> <path d=\"M17 3v18\" /> <path d=\"M17 7.5h4\" /> <path d=\"M17 16.5h4\" /> </svg>coastline-4k.mov<span>182 MB</span></div><div><svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M7 3v18\" /> <path d=\"M3 7.5h4\" /> <path d=\"M3 12h18\" /> <path d=\"M3 16.5h4\" /> <path d=\"M17 3v18\" /> <path d=\"M17 7.5h4\" /> <path d=\"M17 16.5h4\" /> </svg>preview-v2.mp4<span>253 MB</span></div></div>",
+      "css": ".ds-files div{display:flex;align-items:center;gap:8px;height:36px;padding:0 18px;font:14px system-ui;color:#ffdc9b;background:#483923}.ds-files div+div{background:#303238}.ds-files svg{color:#a7bce1}.ds-files span{margin-left:auto;color:#b6bcc5;font-size:13px}"
+    },
+    {
+      "name": "Transfer progress",
+      "kind": "custom",
+      "refersTo": "progress",
+      "description": "Display a numeric percentage alongside the amber indicator.",
+      "html": "<div class=\"ds-progress\"><div role=\"progressbar\" aria-label=\"coastline-4k.mov\" aria-valuenow=\"64\"><span></span></div><span>64%</span></div>",
+      "css": ".ds-progress{display:flex;align-items:center;gap:8px;height:41px;padding:0 16px;background:#17191c;color:#b6bcc5;font:13px system-ui}.ds-progress div{flex:1;height:6px;background:#ffbf5233;border-radius:3px}.ds-progress div span{display:block;width:64%;height:100%;background:#ffbf52;border-radius:3px}.ds-progress>span{width:39px;text-align:right}"
+    },
+    {
+      "name": "Transfer conflict",
+      "kind": "custom",
+      "refersTo": "transfer-row",
+      "description": "Keep the file conflict and its recovery command together.",
+      "html": "<div class=\"ds-conflict\"><span><svg xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> </svg>File exists</span><button type=\"button\">Resolve</button></div>",
+      "css": ".ds-conflict{display:flex;align-items:center;gap:12px;height:41px;padding:0 16px;border-bottom:1px solid #2b2e33;color:#ff9d87;background:#17191c;font:13px system-ui}.ds-conflict span{display:flex;align-items:center;gap:4px;width:135px}.ds-conflict button{height:24px;padding:0 8px;border:1px solid #2f2f2f;border-radius:6px;background:#2f2f2f4d;color:#fafafa;font:14px system-ui}.ds-conflict button:hover{background:#2f2f2f80}.ds-conflict button:active{background:#2f2f2fb3}.ds-conflict button:focus-visible{outline:3px solid rgb(255 191 82 / 50%);border-color:#ffbf52}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Railway Timetable",
+    "overview": "ObjectWatch uses the alignment of a railway timetable to make transfers easy to follow. Read across a row to connect a filename with its route, status and progress. Read down a column to compare jobs.\n\nThe native GPUI workspace keeps both locations in view. Warm white names stand out against graphite, and a narrow amber line identifies the source pane.",
+    "keyCharacteristics": [
+      "Equal file panes above a shared queue",
+      "Fixed columns for changing numbers",
+      "Inline recovery beside the affected file"
+    ],
+    "rules": [
+      {
+        "name": "The Selection Rule",
+        "body": "Give the source selection a brown background and the other selection a gray background. Keep both names pale gold so switching panes preserves the visible selection.",
+        "section": "colors"
+      },
+      {
+        "name": "The Alignment Rule",
+        "body": "Allow filenames to take the remaining width. Align sizes, dates, percentages, speeds and arrival estimates to the right under their headings.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep the route and recovery action on the same row as the filename.",
+      "Do preserve both selections when the active pane changes."
+    ],
+    "donts": [
+      "Don't use color alone to communicate a transfer failure.",
+      "Don't let long names push deletion warnings out of view."
+    ]
+  }
+}
