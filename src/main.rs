@@ -1,12 +1,3 @@
-mod bucket;
-mod files;
-mod history;
-mod inspect;
-mod lifecycle;
-mod plan;
-mod profile;
-mod storage;
-mod transfer;
 mod workspace;
 
 use gpui::{prelude::*, *};

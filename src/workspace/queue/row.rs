@@ -1,0 +1,214 @@
+use super::*;
+use gpui_component::progress::Progress as ProgressBar;
+use gpui_component::tooltip::Tooltip;
+use objectwatch::transfer::{Job, Operation};
+
+fn status(job: &Job, done: u64) -> &'static str {
+    let size = job.task.item.size;
+    match &job.state {
+        Status::Conflict => "File exists",
+        Status::Failed(_) => "Failed",
+        Status::Incomplete(_) => "Incomplete",
+        Status::Complete => "Complete",
+        Status::Skipped => "Skipped",
+        Status::Cancelled => "Cancelled",
+        _ if job.cancelling() => "Cancelling",
+        _ if job.paused() => "Paused",
+        Status::Queued => "Queued",
+        Status::Running if size > 0 && done >= size => "Finalizing",
+        Status::Running => match job.operation() {
+            Operation::Upload => "Uploading",
+            Operation::Download => "Downloading",
+            Operation::Move => "Moving",
+            Operation::Copy => "Copying",
+        },
+    }
+}
+
+fn route(i: usize, transfer: &Transfer, width: Pixels) -> impl IntoElement {
+    let route = format!(
+        "From  {}\nTo  {}",
+        transfer.from.describe(),
+        transfer.to.describe()
+    );
+    h_flex()
+        .id(("route", i))
+        .w(width)
+        .gap_1()
+        .tooltip(move |window, cx| {
+            Tooltip::new(route.clone())
+                .max_w(px(520.))
+                .build(window, cx)
+        })
+        .child(
+            text(transfer.from.label().to_owned())
+                .min_w(px(40.))
+                .text_ellipsis_middle(),
+        )
+        .child(icon(I::ArrowRight).size(px(14.)).flex_shrink_0())
+        .child(
+            text(transfer.to.label().to_owned())
+                .min_w(px(40.))
+                .text_ellipsis_middle(),
+        )
+}
+
+impl Workspace {
+    fn job_controls(&self, i: usize, job: &Job, cx: &Context<Self>) -> Div {
+        let paused = job.paused();
+        h_flex()
+            .w(px(60.))
+            .justify_end()
+            .when(job.active() && !job.cancelling(), |el| {
+                el.child(
+                    tool(
+                        ("pause", i),
+                        if paused { I::Play } else { I::Pause },
+                        if paused { "Resume" } else { "Pause" },
+                    )
+                    .on_click(cx.listener(move |s, _, _, cx| s.toggle(Some(i), cx))),
+                )
+            })
+            .when(
+                !self.history && !job.cancelling() && !matches!(job.state, Status::Incomplete(_)),
+                |el| {
+                    el.child(tool(("cancel", i), I::X, "Cancel").on_click(cx.listener(
+                        move |s, _, _, cx| {
+                            s.transfers.cancel(i);
+                            s.pump(cx)
+                        },
+                    )))
+                },
+            )
+            .when(job.state == Status::Cancelled, |el| {
+                el.child(
+                    tool(("retry", i), I::RotateCw, "Retry")
+                        .on_click(cx.listener(move |s, _, _, cx| s.retry(i, Retry::Restart, cx))),
+                )
+            })
+    }
+
+    pub(super) fn job_row(
+        &self,
+        i: usize,
+        compact: bool,
+        width: Pixels,
+        cx: &Context<Self>,
+    ) -> Div {
+        let Some(job) = self.transfers.job(i, self.history) else {
+            return div();
+        };
+        let transfer = &job.task;
+        let size = transfer.item.size;
+        let done = job.bytes();
+        let speed = job.speed();
+        let pct = if job.state == Status::Complete {
+            100.
+        } else {
+            // The final buffered part still needs a successful server response.
+            (done as f32 * 100. / size.max(1) as f32).min(99.)
+        };
+        let paused = job.paused();
+        let alert = matches!(
+            job.state,
+            Status::Conflict | Status::Failed(_) | Status::Incomplete(_)
+        );
+        let eta = if speed == 0 || done >= size {
+            "—".into()
+        } else {
+            let secs = size.saturating_sub(done).div_ceil(speed);
+            format!("{:02}:{:02}", secs / 60, secs % 60)
+        };
+        let progress_color = match job.state {
+            Status::Complete => MINT,
+            Status::Running if !paused => AMBER,
+            _ => MUTED,
+        };
+        h_flex()
+            .h(px(41.))
+            .w_full()
+            .px_4()
+            .gap_3()
+            .text_size(px(13.))
+            .text_color(rgb(SUB))
+            .border_b_1()
+            .border_color(rgb(0x2b2e33))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(browser::file_icon(&transfer.item))
+                    .child(
+                        text(transfer.name.clone())
+                            .min_w_0()
+                            .text_color(rgb(INK))
+                            .text_size(px(14.))
+                            .text_ellipsis_middle(),
+                    ),
+            )
+            .child(route(i, transfer, width))
+            .child(
+                h_flex()
+                    .w(px(STATUS_WIDTH))
+                    .gap_1()
+                    .when(alert, |el| {
+                        el.text_color(rgb(WARN)).child(icon(I::TriangleAlert))
+                    })
+                    .when(job.state == Status::Complete, |el| {
+                        el.text_color(rgb(MINT)).child(icon(I::CircleCheck))
+                    })
+                    .when(job.state == Status::Running && !paused, |el| {
+                        el.text_color(rgb(INK))
+                    })
+                    .child(text(status(job, done))),
+            )
+            .child(
+                h_flex()
+                    .w(width)
+                    .gap_2()
+                    .when(alert, |el| {
+                        el.child(
+                            Button::new(("resolve", i))
+                                .small()
+                                .label(if job.state == Status::Conflict {
+                                    "Resolve"
+                                } else {
+                                    "Details"
+                                })
+                                .on_click(cx.listener(move |s, _, w, cx| s.resolve(i, w, cx))),
+                        )
+                    })
+                    .when(!alert, |el| {
+                        el.child(
+                            div().flex_1().child(
+                                ProgressBar::new(("progress", i))
+                                    .accessibility_label(transfer.name.clone())
+                                    .color(rgb(progress_color))
+                                    .small()
+                                    .value(pct),
+                            ),
+                        )
+                        .child(
+                            text(format!("{pct:.0}%"))
+                                .w(px(39.))
+                                .text_right()
+                                .text_color(rgb(INK)),
+                        )
+                    }),
+            )
+            .when(!compact, |el| {
+                el.child(
+                    text(if speed > 0 {
+                        format!("{}/s", bytes(speed))
+                    } else {
+                        "—".into()
+                    })
+                    .w(px(100.))
+                    .text_right(),
+                )
+                .child(text(eta).w(px(72.)).text_right())
+            })
+            .child(self.job_controls(i, job, cx))
+    }
+}

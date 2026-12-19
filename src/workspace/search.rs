@@ -85,7 +85,7 @@ impl Workspace {
                 Ok((loc, query, page))
             },
             move |s, (loc, query, page), w, cx| {
-                if !s.is_current(&loc) {
+                if !s.is_current(loc.profile()) {
                     return s.warn("Connection changed. Search again", cx);
                 }
                 let weak = cx.weak_entity();

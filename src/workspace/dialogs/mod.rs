@@ -1,0 +1,184 @@
+mod files;
+mod navigation;
+mod share;
+
+use super::*;
+use gpui_component::button::ButtonVariant;
+use gpui_component::{
+    checkbox::Checkbox,
+    dialog::DialogButtonProps,
+    input::{Input, InputState},
+};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+pub(super) fn input(
+    value: &str,
+    placeholder: &'static str,
+    masked: bool,
+    w: &mut Window,
+    cx: &mut App,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        InputState::new(w, cx)
+            .default_value(value.to_string())
+            .placeholder(placeholder)
+            .masked(masked)
+    })
+}
+pub(super) fn field(label: &'static str, state: &Entity<InputState>) -> Div {
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .child(text(label).text_color(rgb(SUB)).text_size(px(13.)))
+        .child(Input::new(state).accessibility_id(label))
+}
+pub(super) fn check(id: &'static str, label: &'static str, flag: &Rc<Cell<bool>>) -> Checkbox {
+    let flag = flag.clone();
+    Checkbox::new(id)
+        .label(label)
+        .checked(flag.get())
+        .on_click(move |checked, w, _| {
+            flag.set(*checked);
+            w.refresh()
+        })
+}
+
+impl Workspace {
+    pub(super) fn confirm(
+        title: impl Into<SharedString>,
+        (warning, details): (impl Into<SharedString>, String),
+        accept: &'static str,
+        danger: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        on_ok: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let weak = cx.weak_entity();
+        let title = title.into();
+        let warning = warning.into();
+        let on_ok = Rc::new(on_ok);
+        w.open_alert_dialog(cx, move |d, w, _| {
+            let weak = weak.clone();
+            let on_ok = on_ok.clone();
+            let reserved = if warning.is_empty() { 235. } else { 335. };
+            d.confirm()
+                .width(px(490.))
+                .title(text(title.clone()).text_ellipsis_middle())
+                .description(
+                    v_flex()
+                        .gap_3()
+                        .when(!warning.is_empty(), |el| {
+                            el.child(div().child(warning.clone()))
+                        })
+                        .child(
+                            div()
+                                .id("confirmation")
+                                .max_h(w.viewport_size().height - px(reserved))
+                                .overflow_y_scroll()
+                                .child(details.clone()),
+                        ),
+                )
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text(accept)
+                        .ok_variant(if danger {
+                            ButtonVariant::Danger
+                        } else {
+                            ButtonVariant::Primary
+                        }),
+                )
+                .on_ok(move |_, w, cx| {
+                    let _ = weak.update(cx, |s, cx| on_ok(s, w, cx));
+                    true
+                })
+        });
+    }
+
+    pub(super) fn prompt(
+        title: impl Into<SharedString>,
+        label: &'static str,
+        value: &str,
+        accept: &'static str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        on_ok: impl Fn(&mut Self, String, &mut Context<Self>) -> Result<()> + 'static,
+    ) {
+        let title = title.into();
+        let state = input(value, "", false, w, cx);
+        let weak = cx.weak_entity();
+        let on_ok = Rc::new(on_ok);
+        let error = Rc::new(RefCell::new(String::new()));
+        w.open_alert_dialog(cx, move |d, _, _| {
+            let state = state.clone();
+            let weak = weak.clone();
+            let on_ok = on_ok.clone();
+            let error = error.clone();
+            let msg = error.borrow().clone();
+            d.confirm()
+                .width(px(520.))
+                .title(text(title.clone()).text_ellipsis_middle())
+                .child(field(label, &state))
+                .when(!msg.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .id("prompt-error")
+                            .max_h(px(88.))
+                            .overflow_y_scroll()
+                            .text_color(rgb(WARN))
+                            .child(msg),
+                    )
+                })
+                .button_props(DialogButtonProps::default().ok_text(accept))
+                .on_ok(move |_, w, cx| {
+                    let value = state.read(cx).value().to_string();
+                    if let Ok(Err(err)) = weak.update(cx, |s, cx| on_ok(s, value, cx)) {
+                        *error.borrow_mut() = format!("{err:#}");
+                        w.refresh();
+                        return false;
+                    }
+                    true
+                })
+        });
+    }
+
+    pub(super) fn actions(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.weak_entity();
+        w.open_dialog(cx, move |d, _, _| {
+            let mut list = v_flex().gap_1();
+            for action in [
+                "Add connection",
+                "Open folder",
+                "Copy to other pane",
+                "Move to other pane",
+                "Rename",
+                "Properties",
+                "Share link",
+                "Delete",
+                "Settings",
+                "Quit",
+            ] {
+                let weak = weak.clone();
+                list = list.child(Button::new(action).label(action).ghost().on_click(
+                    move |_, w, cx| {
+                        w.close_dialog(cx);
+                        let _ = weak.update(cx, |s, cx| match action {
+                            "Add connection" => s.connection(None, w, cx),
+                            "Open folder" => s.choose_local(s.active, w, cx),
+                            "Copy to other pane" => s.copy_selection(false, w, cx),
+                            "Move to other pane" => s.copy_selection(true, w, cx),
+                            "Rename" => s.rename(w, cx),
+                            "Properties" => s.details(w, cx),
+                            "Share link" => s.share(w, cx),
+                            "Delete" => s.delete(w, cx),
+                            "Quit" => s.quit(w, cx),
+                            _ => s.preferences(w, cx),
+                        });
+                    },
+                ));
+            }
+            d.title("Actions").width(px(340.)).child(list)
+        });
+    }
+}

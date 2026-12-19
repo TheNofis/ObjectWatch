@@ -71,13 +71,25 @@ impl Tray {
 }
 
 impl Workspace {
-    pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.deleting.is_some() {
-            w.activate_window();
-            self.warn("Wait for deletion to finish or stop it before quitting", cx);
+    fn writes_pending(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.writes.is_empty() && self.credential_writes == 0 {
             return false;
         }
-        if self.jobs.iter().any(queue::Job::active) {
+        w.activate_window();
+        let message = if self.deleting.is_some() {
+            "Wait for deletion to finish or stop it before quitting"
+        } else {
+            "Wait for pending changes to finish before quitting"
+        };
+        self.warn(message, cx);
+        true
+    }
+
+    pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.writes_pending(w, cx) {
+            return false;
+        }
+        if self.transfers.active() > 0 {
             w.minimize_window();
             self.notice = Some((
                 "Transfers are still running. Choose Quit to cancel them.".into(),
@@ -90,12 +102,10 @@ impl Workspace {
     }
 
     pub(super) fn quit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.deleting.is_some() {
-            w.activate_window();
-            self.warn("Wait for deletion to finish or stop it before quitting", cx);
+        if self.writes_pending(w, cx) {
             return;
         }
-        if !self.jobs.iter().any(queue::Job::active) {
+        if self.transfers.active() == 0 {
             cx.quit();
             return;
         }
@@ -110,9 +120,12 @@ impl Workspace {
             true,
             w,
             cx,
-            |s, _, cx| {
-                s.quitting = true;
-                s.cancel_all(cx);
+            |s, w, cx| {
+                if s.writes_pending(w, cx) {
+                    return;
+                }
+                s.transfers.shutdown();
+                s.pump(cx);
             },
         );
     }

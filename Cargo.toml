@@ -4,15 +4,23 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[[bin]]
+name = "objectwatch"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:gpui", "dep:gpui-component", "dep:gpui-kit-assets", "dep:gpui_platform", "dep:tray-icon"]
+
 [dependencies]
 anyhow = "1"
 aws-config = "1"
 aws-sdk-s3 = "1"
 dirs = "7"
-gpui = "0.3"
-gpui-component = "1"
-gpui-kit-assets = "1"
-gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
+gpui = { version = "0.3", optional = true }
+gpui-component = { version = "1", optional = true }
+gpui-kit-assets = { version = "1", optional = true }
+gpui_platform = { version = "0.3", features = ["wayland", "x11"], optional = true }
 jiff = "1"
 mime_guess = "2"
 russh = "0.66"
@@ -23,7 +31,7 @@ serde_json = "1"
 suppaftp = { version = "13", features = ["tokio-rustls-aws-lc-rs", "deprecated"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
-tray-icon = { version = "0.27", default-features = false, features = ["ksni"] }
+tray-icon = { version = "0.27", default-features = false, features = ["ksni"], optional = true }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 
