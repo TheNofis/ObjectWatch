@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ObjectWatch
+Comment=Browse S3 buckets and transfer files
+Exec=objectwatch
+Icon=ObjectWatch
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=S3;storage;upload;download;
+StartupWMClass=ObjectWatch
