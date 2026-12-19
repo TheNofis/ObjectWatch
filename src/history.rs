@@ -1,4 +1,4 @@
-use crate::inspect::Target;
+use crate::{inspect::Target, storage::copy_source};
 use anyhow::{Context, Result, ensure};
 use aws_sdk_s3::types::{BucketVersioningStatus, VersioningConfiguration};
 
@@ -23,17 +23,6 @@ pub struct Record {
 pub struct Page {
     pub records: Vec<Record>,
     pub next: Option<Cursor>,
-}
-
-fn encode(value: &str) -> String {
-    url::form_urlencoded::byte_serialize(value.as_bytes())
-        .collect::<String>()
-        .replace('+', "%20")
-}
-
-fn copy_source(bucket: &str, key: &str, version: &str) -> String {
-    let path = encode(key).replace("%2F", "/");
-    format!("{bucket}/{path}?versionId={}", encode(version))
 }
 
 impl Target {
@@ -171,7 +160,7 @@ impl Target {
             .copy_object()
             .bucket(&self.bucket)
             .key(&record.key)
-            .copy_source(copy_source(&self.bucket, &record.key, &record.id))
+            .copy_source(copy_source(&self.bucket, &record.key, Some(&record.id)))
             .send()
             .await?;
         Ok(())
@@ -210,7 +199,7 @@ mod tests {
     #[test]
     fn version_copy_encodes_reserved_characters() {
         assert_eq!(
-            copy_source("b", "one/雪 +?#%.txt", "v+/="),
+            copy_source("b", "one/雪 +?#%.txt", Some("v+/=")),
             "b/one/%E9%9B%AA%20%2B%3F%23%25.txt?versionId=v%2B%2F%3D"
         );
     }

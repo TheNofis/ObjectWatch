@@ -1,4 +1,4 @@
-use crate::storage::{Entry, Kind, Location, validate_name};
+use crate::storage::{Entry, Kind, Location, copy_source, validate_name};
 use anyhow::{Context, Result, bail, ensure};
 use aws_sdk_s3::{
     primitives::ByteStream,
@@ -59,8 +59,40 @@ pub struct Transfer {
 
 struct Input {
     stream: Box<dyn AsyncRead + Unpin + Send>,
+    headers: Headers,
+}
+
+#[derive(Default)]
+struct Headers {
     content_type: Option<String>,
     metadata: Option<HashMap<String, String>>,
+    encoding: Option<String>,
+    language: Option<String>,
+    disposition: Option<String>,
+    cache: Option<String>,
+    tagged: bool,
+    version: Option<String>,
+}
+
+async fn encoded_tags(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    key: &str,
+    version: Option<String>,
+) -> Result<Option<String>> {
+    let tags = client
+        .get_object_tagging()
+        .bucket(bucket)
+        .key(key)
+        .set_version_id(version)
+        .send()
+        .await?
+        .tag_set;
+    Ok((!tags.is_empty()).then(|| {
+        url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(tags.iter().map(|t| (t.key(), t.value())))
+            .finish()
+    }))
 }
 
 #[derive(Debug)]
@@ -116,8 +148,10 @@ impl Transfer {
                 self.item.check_local(&file.metadata().await?)?;
                 Ok(Input {
                     stream: Box::new(file),
-                    content_type: mime_guess::from_path(name).first_raw().map(String::from),
-                    metadata: None,
+                    headers: Headers {
+                        content_type: mime_guess::from_path(name).first_raw().map(String::from),
+                        ..Headers::default()
+                    },
                 })
             }
             Location::S3(remote, bucket, prefix) => {
@@ -131,8 +165,16 @@ impl Transfer {
                     .await?;
                 Ok(Input {
                     stream: Box::new(object.body.into_async_read()),
-                    content_type: object.content_type,
-                    metadata: object.metadata,
+                    headers: Headers {
+                        content_type: object.content_type,
+                        metadata: object.metadata,
+                        encoding: object.content_encoding,
+                        language: object.content_language,
+                        disposition: object.content_disposition,
+                        cache: object.cache_control,
+                        tagged: object.tag_count.unwrap_or(0) > 0,
+                        version: object.version_id,
+                    },
                 })
             }
         }
@@ -249,8 +291,7 @@ impl Transfer {
             }
             Location::S3(..) => {
                 self.check_destination().await?;
-                let input = self.input().await?;
-                self.upload(input, progress).await?;
+                self.upload(progress).await?;
             }
         }
         if self.move_source {
@@ -283,7 +324,22 @@ impl Transfer {
         }
     }
 
-    async fn upload(&self, mut input: Input, progress: &Progress) -> Result<()> {
+    async fn source_tags(&self, headers: &Headers) -> Result<Option<String>> {
+        if headers.tagged
+            && let Location::S3(remote, b, p) = &self.from
+        {
+            return encoded_tags(
+                &remote.client,
+                b,
+                &format!("{p}{}", self.item.name),
+                headers.version.clone(),
+            )
+            .await;
+        }
+        Ok(None)
+    }
+
+    async fn upload(&self, progress: &Progress) -> Result<()> {
         let Location::S3(remote, bucket, prefix) = &self.to else {
             unreachable!()
         };
@@ -292,20 +348,45 @@ impl Transfer {
         let guard = self.replace.is_none().then(|| "*".to_string());
         let etag = self.replace.as_ref().and_then(|e| e.etag.clone());
         let size = self.item.size;
-        let part_size = size.div_ceil(10_000).max(8 * 1024 * 1024);
-        ensure!(
-            part_size <= 512 * 1024 * 1024,
-            "Object exceeds the supported part size"
-        );
-        let mut buf = vec![0; part_size.min(size) as usize];
-        if size <= part_size {
+        let source = match &self.from {
+            Location::S3(src, b, p) if std::sync::Arc::ptr_eq(src, remote) => {
+                let name = format!("{p}{}", self.item.name);
+                Some((b.as_str(), name))
+            }
+            _ => None,
+        };
+        progress.ready().await?;
+        if let Some((b, name)) = &source
+            && size <= 5_000_000_000
+        {
+            client
+                .copy_object()
+                .bucket(bucket)
+                .key(key)
+                .copy_source(copy_source(b, name, None))
+                .set_copy_source_if_match(self.item.etag.clone())
+                .set_if_none_match(guard)
+                .set_if_match(etag)
+                .send()
+                .await?;
+            progress.bytes.store(size, Relaxed);
+            return Ok(());
+        }
+        if source.is_none() && size <= 8 * 1024 * 1024 {
+            let mut input = self.input().await?;
+            let mut buf = vec![0; size as usize];
             read_part(&mut input, &mut buf, progress, true).await?;
             client
                 .put_object()
                 .bucket(bucket)
                 .key(&key)
-                .set_content_type(input.content_type)
-                .set_metadata(input.metadata)
+                .set_tagging(self.source_tags(&input.headers).await?)
+                .set_content_type(input.headers.content_type)
+                .set_metadata(input.headers.metadata)
+                .set_content_encoding(input.headers.encoding)
+                .set_content_language(input.headers.language)
+                .set_content_disposition(input.headers.disposition)
+                .set_cache_control(input.headers.cache)
                 .set_if_none_match(guard)
                 .set_if_match(etag)
                 .body(ByteStream::from(buf))
@@ -314,32 +395,109 @@ impl Transfer {
             progress.bytes.store(size, Relaxed);
             return Ok(());
         }
-        let upload = client
-            .create_multipart_upload()
-            .bucket(bucket)
-            .key(&key)
-            .set_content_type(input.content_type.take())
-            .set_metadata(input.metadata.take())
-            .send()
-            .await?;
+        self.multipart(progress, source).await
+    }
+
+    async fn multipart(&self, progress: &Progress, source: Option<(&str, String)>) -> Result<()> {
+        let Location::S3(remote, bucket, prefix) = &self.to else {
+            unreachable!()
+        };
+        let client = &remote.client;
+        let key = format!("{prefix}{}", self.name);
+        let size = self.item.size;
+        let part_size = size.div_ceil(10_000).max(8 * 1024 * 1024);
+        let mut request = client.create_multipart_upload().bucket(bucket).key(&key);
+        let mut input;
+        let copy;
+        if let Some((b, name)) = source {
+            ensure!(
+                part_size <= 5 * 1024 * 1024 * 1024,
+                "Object exceeds the supported copy size"
+            );
+            let head = client
+                .head_object()
+                .bucket(b)
+                .key(&name)
+                .set_if_match(self.item.etag.clone())
+                .send()
+                .await?;
+            request = request
+                .set_tagging(encoded_tags(client, b, &name, head.version_id).await?)
+                .set_content_type(head.content_type)
+                .set_metadata(head.metadata)
+                .set_content_encoding(head.content_encoding)
+                .set_content_language(head.content_language)
+                .set_cache_control(head.cache_control)
+                .set_content_disposition(head.content_disposition)
+                .set_website_redirect_location(head.website_redirect_location);
+            copy = Some(copy_source(b, &name, None));
+            input = None;
+        } else {
+            ensure!(
+                part_size <= 512 * 1024 * 1024,
+                "Object exceeds the supported part size"
+            );
+            let mut data = self.input().await?;
+            let headers = std::mem::take(&mut data.headers);
+            request = request
+                .set_tagging(self.source_tags(&headers).await?)
+                .set_content_type(headers.content_type)
+                .set_metadata(headers.metadata)
+                .set_content_encoding(headers.encoding)
+                .set_content_language(headers.language)
+                .set_content_disposition(headers.disposition)
+                .set_cache_control(headers.cache);
+            input = Some(data);
+            copy = None;
+        }
+        let upload = request.send().await?;
         let id = upload.upload_id().context("Missing multipart upload ID")?;
         let result: Result<()> = async {
             let mut completed = CompletedMultipartUpload::builder();
             let mut remaining = size;
             for number in 1..=size.div_ceil(part_size) {
                 let len = part_size.min(remaining);
-                buf.resize(len as usize, 0);
-                read_part(&mut input, &mut buf, progress, len == remaining).await?;
-                let part = client
-                    .upload_part()
-                    .bucket(bucket)
-                    .key(&key)
-                    .upload_id(id)
-                    .part_number(number as i32)
-                    .body(ByteStream::from(std::mem::take(&mut buf)))
-                    .send()
+                progress.ready().await?;
+                let part = if let Some(source) = &copy {
+                    let start = size - remaining;
+                    let result = client
+                        .upload_part_copy()
+                        .bucket(bucket)
+                        .key(&key)
+                        .upload_id(id)
+                        .part_number(number as i32)
+                        .copy_source(source)
+                        .set_copy_source_if_match(self.item.etag.clone())
+                        .copy_source_range(format!("bytes={start}-{}", start + len - 1))
+                        .send()
+                        .await?
+                        .copy_part_result
+                        .context("Missing copy result")?;
+                    CompletedPart::builder()
+                        .set_e_tag(result.e_tag)
+                        .set_checksum_crc32(result.checksum_crc32)
+                        .set_checksum_crc32_c(result.checksum_crc32_c)
+                        .set_checksum_crc64_nvme(result.checksum_crc64_nvme)
+                        .set_checksum_sha1(result.checksum_sha1)
+                        .set_checksum_sha256(result.checksum_sha256)
+                } else {
+                    let mut buf = vec![0; len as usize];
+                    read_part(
+                        input.as_mut().unwrap(),
+                        &mut buf,
+                        progress,
+                        len == remaining,
+                    )
                     .await?;
-                completed = completed.parts(
+                    let part = client
+                        .upload_part()
+                        .bucket(bucket)
+                        .key(&key)
+                        .upload_id(id)
+                        .part_number(number as i32)
+                        .body(ByteStream::from(buf))
+                        .send()
+                        .await?;
                     CompletedPart::builder()
                         .set_e_tag(part.e_tag)
                         .set_checksum_crc32(part.checksum_crc32)
@@ -347,9 +505,8 @@ impl Transfer {
                         .set_checksum_crc64_nvme(part.checksum_crc64_nvme)
                         .set_checksum_sha1(part.checksum_sha1)
                         .set_checksum_sha256(part.checksum_sha256)
-                        .part_number(number as i32)
-                        .build(),
-                );
+                };
+                completed = completed.parts(part.part_number(number as i32).build());
                 progress.bytes.fetch_add(len, Relaxed);
                 remaining -= len;
             }
@@ -359,8 +516,8 @@ impl Transfer {
                 .bucket(bucket)
                 .key(&key)
                 .upload_id(id)
-                .set_if_none_match(guard)
-                .set_if_match(etag)
+                .set_if_none_match(self.replace.is_none().then(|| "*".to_string()))
+                .set_if_match(self.replace.as_ref().and_then(|e| e.etag.clone()))
                 .multipart_upload(completed.build())
                 .send()
                 .await?;
@@ -503,6 +660,85 @@ mod tests {
         }
         base.remove(&folder).await?;
         root.remove(&bucket_item).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires moto_server on 127.0.0.1:19856"]
+    async fn server_copy_multipart_and_cross_profile_move() -> Result<()> {
+        let root = crate::storage::test_root().await?;
+        let bucket = format!("ow-copy-{}", uuid::Uuid::new_v4());
+        root.create(&bucket).await?;
+        let base = root.child(&bucket)?;
+        let Location::S3(remote, ..) = &base else {
+            unreachable!()
+        };
+        let client = &remote.client;
+        let key = "archive + 雪%.bin";
+        let data = vec![0x44; 9_000_000];
+        client
+            .put_object()
+            .bucket(&bucket)
+            .key(key)
+            .tagging("spec=copy")
+            .cache_control("no-cache")
+            .content_disposition("attachment")
+            .content_type("application/octet-stream")
+            .metadata("copy", "sample")
+            .body(ByteStream::from(data.clone()))
+            .send()
+            .await?;
+        let item = base.list().await?.remove(0);
+        let mut copy = Transfer::new(base.clone(), item, base.clone());
+        copy.name = "server.bin".into();
+        copy.run(&Progress::default()).await?;
+        assert!(
+            copy.run(&Progress::default())
+                .await
+                .unwrap_err()
+                .is::<Conflict>()
+        );
+        copy.name = "large.bin".into();
+        copy.multipart(&Progress::default(), Some((&bucket, key.into())))
+            .await?;
+        for name in ["server.bin", "large.bin"] {
+            let tags = client
+                .get_object_tagging()
+                .bucket(&bucket)
+                .key(name)
+                .send()
+                .await?;
+            assert_eq!(tags.tag_set()[0].value(), "copy");
+        }
+        let other = crate::storage::test_root().await?.child(&bucket)?;
+        copy.to = other;
+        copy.name = "cross.bin".into();
+        copy.move_source = true;
+        copy.run(&Progress::default()).await?;
+        let items = base.list().await?;
+        assert_eq!(items.len(), 3);
+        for item in items {
+            assert_ne!(item.name, key);
+            let obj = client
+                .get_object()
+                .bucket(&bucket)
+                .key(&item.name)
+                .send()
+                .await?;
+            assert_eq!(obj.metadata().unwrap()["copy"], "sample");
+            assert_eq!(obj.cache_control(), Some("no-cache"));
+            assert_eq!(obj.content_disposition(), Some("attachment"));
+            let tags = client
+                .get_object_tagging()
+                .bucket(&bucket)
+                .key(&item.name)
+                .send()
+                .await?;
+            assert_eq!(tags.tag_set().len(), 1, "tags on {}", item.name);
+            assert_eq!(obj.body.collect().await?.into_bytes().as_ref(), data);
+            base.remove(&item).await?;
+        }
+        client.delete_bucket().bucket(bucket).send().await?;
         Ok(())
     }
 }

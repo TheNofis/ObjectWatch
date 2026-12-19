@@ -108,6 +108,22 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn copy_source(bucket: &str, key: &str, version: Option<&str>) -> String {
+    fn encode(value: &str) -> String {
+        url::form_urlencoded::byte_serialize(value.as_bytes())
+            .collect::<String>()
+            .replace('+', "%20")
+            .replace('*', "%2A")
+    }
+    let path = encode(key).replace("%2F", "/");
+    let mut source = format!("{bucket}/{path}");
+    if let Some(version) = version {
+        source.push_str("?versionId=");
+        source.push_str(&encode(version));
+    }
+    source
+}
+
 impl Location {
     pub fn same_folder(&self, other: &Self) -> bool {
         match (self, other) {
