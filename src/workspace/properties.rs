@@ -188,7 +188,7 @@ impl Workspace {
                             "Permissions",
                             &["Public access", "Access list", "Bucket policy"],
                         ),
-                        ("Configuration", &["Encryption", "Tags"]),
+                        ("Configuration", &["Encryption", "Tags", "CORS"]),
                     ]
                 } else {
                     &[("Object", &["Metadata", "Tags", "Access list", "Versions"])]
@@ -245,10 +245,17 @@ impl Workspace {
                 w,
                 cx,
             ),
-            "Bucket policy" => self.load_dialog(
-                "Reading bucket policy…",
-                async move { Ok((t.policy().await?, t)) },
-                |_, (policy, t), w, cx| Self::bucket_policy(t, policy, w, cx),
+            "Bucket policy" | "CORS" => self.load_dialog(
+                "Reading bucket configuration…",
+                async move {
+                    let before = if action == "CORS" {
+                        t.cors().await?
+                    } else {
+                        t.policy().await?
+                    };
+                    Ok((before, t))
+                },
+                move |_, (before, t), w, cx| Self::bucket_document(t, action, before, w, cx),
                 w,
                 cx,
             ),
