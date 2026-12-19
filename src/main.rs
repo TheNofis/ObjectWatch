@@ -1,6 +1,7 @@
 mod bucket;
 mod history;
 mod inspect;
+mod lifecycle;
 mod plan;
 mod profile;
 mod storage;

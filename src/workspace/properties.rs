@@ -188,7 +188,10 @@ impl Workspace {
                             "Permissions",
                             &["Public access", "Access list", "Bucket policy"],
                         ),
-                        ("Configuration", &["Encryption", "Tags", "CORS"]),
+                        (
+                            "Configuration",
+                            &["Encryption", "Tags", "CORS", "Lifecycle"],
+                        ),
                     ]
                 } else {
                     &[("Object", &["Metadata", "Tags", "Access list", "Versions"])]
@@ -235,6 +238,13 @@ impl Workspace {
                 "Reading public access settings…",
                 async move { Ok((t.public_block().await?, t)) },
                 |_, (flags, t), w, cx| Self::public_access(t, flags, w, cx),
+                w,
+                cx,
+            ),
+            "Lifecycle" => self.load_dialog(
+                "Reading lifecycle rules…",
+                async move { Ok((t.lifecycle().await?, t)) },
+                |_, (config, t), w, cx| Self::lifecycle_rules(t, config, w, cx),
                 w,
                 cx,
             ),

@@ -15,7 +15,7 @@ use std::{
 };
 
 impl Workspace {
-    fn review_change<F: Future<Output = Result<()>> + Send + 'static>(
+    pub(super) fn review_change<F: Future<Output = Result<()>> + Send + 'static>(
         t: Target,
         action: &'static str,
         warning: String,

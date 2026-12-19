@@ -3,6 +3,7 @@ mod browser;
 mod buckets;
 mod connections;
 mod dialogs;
+mod lifecycle;
 mod properties;
 mod queue;
 mod sync;
