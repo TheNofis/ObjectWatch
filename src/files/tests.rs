@@ -185,3 +185,87 @@ async fn cancelled_upload_preserves_source_and_cleans_up() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires tests/file_servers.py"]
+async fn move_tree_between_servers_with_empty_files_and_folders() -> Result<()> {
+    let source = folder(Protocol::Ftps).await?;
+    let target = folder(Protocol::Sftp).await?;
+    let temp = tempfile::tempdir()?;
+    fs::create_dir_all(temp.path().join("tree/empty"))?;
+    fs::write(temp.path().join("tree/zero"), [])?;
+    fs::write(temp.path().join("tree/file"), "payload")?;
+    let local = Location::Local(temp.path().into());
+    for job in plan(local.clone(), source.clone(), None, false, true).await? {
+        job.run(&Progress::default()).await?;
+    }
+    let tree = source.child("tree")?;
+    assert!(!tree.remove_empty().await?);
+    assert!(plan(source.clone(), tree, None, false, true).await.is_err());
+    let tasks = plan(
+        source.clone(),
+        target.clone(),
+        Some(source.list().await?),
+        true,
+        true,
+    )
+    .await?;
+    assert_eq!(tasks.len(), 3);
+    let mut group = tokio::task::JoinSet::new();
+    for task in tasks {
+        group.spawn(async move { task.run(&Progress::default()).await });
+    }
+    while let Some(done) = group.join_next().await {
+        done??;
+    }
+    assert!(source.list().await?.is_empty());
+    assert!(
+        plan(local, target.clone(), None, false, true)
+            .await?
+            .is_empty()
+    );
+    let tree = target.child("tree")?;
+    for child in tree.list().await? {
+        tree.remove(&child).await?;
+    }
+    assert!(tree.remove_empty().await?);
+    assert!(target.remove_empty().await?);
+    assert!(source.remove_empty().await?);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires tests/file_servers.py and a local S3 test server"]
+async fn bridge_s3_multipart() -> Result<()> {
+    let root = crate::storage::test_root().await?;
+    let bucket = format!("ow-bridge-{}", uuid::Uuid::new_v4());
+    root.create(&bucket).await?;
+    let s3 = root.child(&bucket)?;
+    let temp = tempfile::tempdir()?;
+    let local = Location::Local(temp.path().into());
+    fs::write(
+        temp.path().join("data.bin"),
+        vec![0x9b; 8 * 1024 * 1024 + 19],
+    )?;
+    let ftp = folder(Protocol::Ftp).await?;
+    let sftp = folder(Protocol::Sftp).await?;
+    for (from, to) in [(&local, &ftp), (&ftp, &s3), (&s3, &sftp)] {
+        let mut job = Transfer::new(from.clone(), from.list().await?.remove(0), to.clone());
+        job.move_source = !matches!(from, Location::Local(_));
+        job.run(&Progress::default()).await?;
+    }
+    assert!(s3.list().await?.is_empty());
+    let item = sftp.list().await?.remove(0);
+    assert!(
+        Transfer::new(sftp.clone(), item.clone(), local.clone())
+            .matches(&local.list().await?.remove(0))
+            .await?
+    );
+    sftp.remove(&item).await?;
+    assert!(ftp.remove_empty().await?);
+    assert!(sftp.remove_empty().await?);
+    if let Location::S3(r, ..) = root {
+        r.client.delete_bucket().bucket(bucket).send().await?;
+    }
+    Ok(())
+}

@@ -84,7 +84,7 @@ async def serve(base):
         (base / "sftp.port").write_text(str(ssh.get_port()))
         print(f"OBJECTWATCH_FILE_FIXTURE={shlex.quote(str(base))} "
               f"SSL_CERT_FILE={shlex.quote(str(cert))} "
-              "cargo test --locked files::tests -- --include-ignored", flush=True)
+              "cargo test --locked files::tests -- --include-ignored --skip bridge_s3_multipart", flush=True)
         await ssh.wait_closed()
 
 
