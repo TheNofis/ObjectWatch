@@ -309,6 +309,33 @@ async fn ftps_rejects_an_unrelated_certificate_name() -> Result<()> {
 
 #[tokio::test]
 #[ignore = "requires tests/file_servers.py"]
+async fn moving_through_a_second_hostname_preserves_the_file() -> Result<()> {
+    let loc = folder(Protocol::Ftp).await?;
+    let Location::Files(server, dir) = &loc else {
+        unreachable!()
+    };
+    let mut file = server.open(dir, "shared", true).await?;
+    file.write_all(b"keep").await?;
+    file.finish().await?;
+
+    let mut p = profile(Protocol::Ftp)?;
+    p.endpoint = "localhost".into();
+    p.server.as_mut().unwrap().folder = dir.clone();
+    let alias = connect(p).await?;
+    let item = loc.list().await?.remove(0);
+    let mut job = Transfer::new(loc.clone(), item.clone(), alias.clone());
+    job.move_source = true;
+    job.replace = Some(alias.list().await?.remove(0));
+    let err = job.run(&Progress::default()).await.unwrap_err();
+    assert!(err.to_string().contains("same file"), "{err:#}");
+    assert_eq!(loc.preview(&item).await?, "keep");
+    loc.remove(&item).await?;
+    assert!(loc.remove_empty().await?);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires tests/file_servers.py"]
 async fn publishing_checks_for_newer_files_after_upload() -> Result<()> {
     for protocol in [Protocol::Ftp, Protocol::Sftp] {
         let loc = folder(protocol).await?;

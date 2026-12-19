@@ -440,6 +440,9 @@ impl Location {
     pub async fn remove(&self, item: &Entry) -> Result<()> {
         validate_name(&item.name)?;
         if item.kind == Kind::Folder {
+            if let Self::Files(server, dir) = self {
+                server.check(dir, item).await?;
+            }
             ensure!(
                 self.child(&item.name)?.remove_empty().await?,
                 "Folder is not empty"

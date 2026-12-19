@@ -433,6 +433,18 @@ impl Transfer {
             Location::Files(server, dir) => {
                 server.ensure_directory(dir).await?;
                 self.check_destination().await?;
+                // Multiple hostnames or protocols can expose the same underlying file.
+                if self.move_source
+                    && let Location::Files(_, source) = &self.from
+                    && source == dir
+                    && self.name == self.item.name
+                    && let Some(existing) = &self.replace
+                    && self.matches(existing).await?
+                {
+                    bail!(
+                        "These connections may point to the same file. Copy to a different name first"
+                    );
+                }
                 let mut input = self.input().await?;
                 let temp = format!("ow-{}.part", uuid::Uuid::new_v4());
                 let out = server.open(dir, &temp, true).await?;
