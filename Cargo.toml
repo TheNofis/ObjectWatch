@@ -15,8 +15,12 @@ gpui-kit-assets = "1"
 gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
 jiff = "1"
 mime_guess = "2"
+russh = "0.66"
+russh-sftp = "4"
+rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+suppaftp = { version = "13", features = ["tokio-rustls-aws-lc-rs", "deprecated"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
 tray-icon = { version = "0.27", default-features = false, features = ["ksni"] }

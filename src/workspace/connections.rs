@@ -184,6 +184,7 @@ impl Workspace {
                             original.id.clone()
                         },
                         name,
+                        server: None,
                         endpoint,
                         region,
                         bucket,

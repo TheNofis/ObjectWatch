@@ -36,11 +36,86 @@ pub struct Profile {
     pub bucket: String,
     pub path_style: bool,
     pub aws_profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerSettings>,
     pub stored_key: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_id: Option<String>,
     #[serde(default)]
     pub ask_for_keys: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub enum Protocol {
+    Ftp,
+    Ftps,
+    ImplicitFtps,
+    Sftp,
+}
+
+impl Protocol {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ftp => "FTP",
+            Self::Ftps => "FTPS",
+            Self::ImplicitFtps => "Implicit FTPS",
+            Self::Sftp => "SFTP",
+        }
+    }
+
+    pub fn port(self) -> u16 {
+        match self {
+            Self::Ftp | Self::Ftps => 21,
+            Self::ImplicitFtps => 990,
+            Self::Sftp => 22,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct ServerSettings {
+    pub protocol: Protocol,
+    pub port: u16,
+    pub username: String,
+    pub folder: String,
+    #[serde(default)]
+    pub key_file: String,
+    #[serde(default)]
+    pub fingerprint: String,
+}
+
+impl ServerSettings {
+    pub fn host(host: &str) -> Result<String> {
+        ensure!(
+            !host.is_empty()
+                && !host.chars().any(|c| c.is_whitespace() || c.is_control())
+                && !host.contains(['/', '\\', '@', '#', '?', '%']),
+            "Enter a hostname or IP address without a scheme, port or path"
+        );
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            return Ok(ip.to_string());
+        }
+        Ok(
+            match url::Host::parse(host).context("Invalid server hostname")? {
+                url::Host::Ipv6(ip) => ip.to_string(),
+                h => h.to_string(),
+            },
+        )
+    }
+}
+
+pub fn server_folder(path: &str) -> Result<String> {
+    ensure!(
+        path.starts_with('/'),
+        "Enter an absolute server folder starting with /"
+    );
+    let mut result = String::from("/");
+    for part in path.split('/').filter(|s| !s.is_empty()) {
+        crate::storage::validate_name(part)?;
+        result.push_str(part);
+        result.push('/');
+    }
+    Ok(result)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -71,7 +146,11 @@ impl Settings {
                     .iter()
                     .find(|p| p.id == *profile)
                     .map_or("Missing profile", |p| &p.name);
-                format!("{name} / {bucket}/{prefix}")
+                if bucket.is_empty() && prefix.starts_with('/') {
+                    format!("{name} · {prefix}")
+                } else {
+                    format!("{name} / {bucket}/{prefix}")
+                }
             }
         }
     }
@@ -121,6 +200,40 @@ impl Profile {
             "Invalid connection name"
         );
         ensure!(
+            !(self.stored_key && self.ask_for_keys),
+            "Choose a single credential source"
+        );
+        if let Some(server) = &self.server {
+            ServerSettings::host(&self.endpoint)?;
+            ensure!(server.port != 0, "Enter a port between 1 and 65535");
+            ensure!(
+                !server.username.trim().is_empty()
+                    && !server.username.chars().any(char::is_control),
+                "Enter a valid username"
+            );
+            ensure!(
+                self.aws_profile.is_empty() && self.bucket.is_empty() && self.region.is_empty(),
+                "File servers cannot use AWS configuration"
+            );
+            if !server.folder.is_empty() {
+                server_folder(&server.folder)?;
+            }
+            if !server.key_file.is_empty() {
+                ensure!(
+                    server.protocol == Protocol::Sftp
+                        && std::path::Path::new(&server.key_file).is_absolute(),
+                    "Enter an absolute path to the SSH private key"
+                );
+            }
+            ensure!(
+                server.fingerprint.is_empty()
+                    || (server.protocol == Protocol::Sftp
+                        && server.fingerprint.starts_with("SHA256:")),
+                "Invalid SSH host key fingerprint"
+            );
+            return Ok(());
+        }
+        ensure!(
             self.region
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
@@ -148,8 +261,7 @@ impl Profile {
             );
         }
         ensure!(
-            !(self.stored_key && self.ask_for_keys)
-                && (!(self.stored_key || self.ask_for_keys) || self.aws_profile.is_empty()),
+            !(self.stored_key || self.ask_for_keys) || self.aws_profile.is_empty(),
             "Choose either access keys or an AWS profile"
         );
         Ok(())
@@ -157,11 +269,21 @@ impl Profile {
 
     pub fn key_id(&self) -> String {
         let id = self.credential_id.as_ref().unwrap_or(&self.id);
+        if let Some(s) = &self.server {
+            return format!(
+                "objectwatch://{id}/{:?}/{}/{}",
+                s.protocol, self.endpoint, s.port
+            );
+        }
         format!("objectwatch://{id}/{}", self.endpoint)
     }
 
     pub async fn connect(&self, keys: Option<Keys>) -> Result<Client> {
         self.validate()?;
+        ensure!(
+            self.server.is_none(),
+            "This connection is not an S3 endpoint"
+        );
         let mut config = aws_config::defaults(BehaviorVersion::latest());
         if !self.region.is_empty() {
             config = config.region(Region::new(self.region.clone()));
@@ -222,6 +344,44 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_profiles_separate_credentials_and_validate_server_paths() -> Result<()> {
+        assert_eq!(ServerSettings::host("[::1]")?, "::1");
+        for bad in [
+            "ftp://host",
+            "user:secret@host",
+            "host:42",
+            "host\r\nQUIT",
+            "",
+        ] {
+            assert!(ServerSettings::host(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(server_folder("/Documents//été")?, "/Documents/été/");
+        for bad in ["relative", "/../../etc", "/a\\b", "/a\r\nQUIT"] {
+            assert!(server_folder(bad).is_err());
+        }
+        let mut p = Profile {
+            name: "Library".into(),
+            endpoint: "localhost".into(),
+            server: Some(ServerSettings {
+                protocol: Protocol::Ftps,
+                port: Protocol::Ftps.port(),
+                username: "test".into(),
+                folder: "/docs".into(),
+                key_file: String::new(),
+                fingerprint: String::new(),
+            }),
+            ..Default::default()
+        };
+        p.validate()?;
+        let id = p.key_id();
+        p.server.as_mut().unwrap().protocol = Protocol::Ftp;
+        assert_ne!(id, p.key_id());
+        p.aws_profile = "default".into();
+        assert!(p.validate().is_err());
+        Ok(())
+    }
+
     #[test]
     fn rejects_credentials_and_insecure_remote_endpoints() {
         let mut p = Profile {
