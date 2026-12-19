@@ -210,9 +210,7 @@ impl Transfer {
                 if !self.replace {
                     match client.head_object().bucket(bucket).key(&key).send().await {
                         Ok(_) => return Err(Conflict.into()),
-                        Err(e) if e.raw_response().is_some_and(|r| r.status().as_u16() == 404) => {
-                            ()
-                        }
+                        Err(e) if e.raw_response().is_some_and(|r| r.status().as_u16() == 404) => {}
                         Err(e) => return Err(e.into()),
                     }
                 }

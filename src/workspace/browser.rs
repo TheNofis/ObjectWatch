@@ -399,6 +399,7 @@ impl Workspace {
         let view = cx.weak_entity();
         h_flex()
             .id((if side == 0 { "left" } else { "right" }, index))
+            .w_full()
             .h(px(36.))
             .px(px(18.))
             .gap_2()
@@ -406,7 +407,7 @@ impl Workspace {
             .role(Role::ListBoxOption)
             .aria_label(name.clone())
             .aria_selected(selected)
-            .hover(|el| el.bg(rgb(HOVER)))
+            .when(!selected, |el| el.hover(|el| el.bg(rgb(HOVER))))
             .when(selected, |el| {
                 el.bg(rgb(if side == self.active {
                     0x483923

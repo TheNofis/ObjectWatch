@@ -26,7 +26,7 @@ impl Job {
     fn paused(&self) -> bool {
         self.progress.paused.load(Relaxed)
     }
-    fn active(&self) -> bool {
+    pub(super) fn active(&self) -> bool {
         matches!(self.state, Status::Queued | Status::Running)
     }
     fn speed(&self) -> u64 {
@@ -53,13 +53,17 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let was_running = self.jobs.iter().any(|j| j.state == Status::Running);
         self.jobs.extend(files.into_iter().map(|task| Job {
             task,
             state: Status::Queued,
             progress: Arc::default(),
             started: Instant::now(),
         }));
+        self.start(cx);
+    }
+
+    fn start(&mut self, cx: &mut Context<Self>) {
+        let was_running = self.jobs.iter().any(|j| j.state == Status::Running);
         self.collapsed = false;
         self.history = false;
         self.notice = None;
@@ -124,6 +128,21 @@ impl Workspace {
                 cx,
             );
         }
+        let active = self.jobs.iter().filter(|j| j.active()).count();
+        if self.quitting && active == 0 {
+            cx.quit();
+            return;
+        }
+        if let Some(tray) = &self.tray {
+            tray.update(
+                active,
+                self.jobs.iter().filter(|j| j.active()).all(Job::paused),
+                self.jobs
+                    .iter()
+                    .filter(|j| !j.active() && !j.done())
+                    .count(),
+            );
+        }
         cx.notify();
     }
 
@@ -169,7 +188,17 @@ impl Workspace {
                 .as_ref()
                 .unwrap()
                 .describe();
-            self.confirm("Move selected files?",format!("Move {count} items to {dest}? Each source file will be deleted after copying. Folder containers are kept."),"Move",true,w,cx,copy);
+            Self::confirm(
+                "Move selected files?",
+                format!(
+                    "Move {count} items to {dest}? Each source file will be deleted after copying. Folder containers are kept."
+                ),
+                "Move",
+                true,
+                w,
+                cx,
+                copy,
+            );
         } else {
             copy(self, w, cx)
         }
@@ -242,7 +271,7 @@ impl Workspace {
             from.describe(),
             to.describe()
         );
-        self.confirm(
+        Self::confirm(
             "Compare folders?",
             label,
             "Compare",
@@ -323,7 +352,7 @@ impl Workspace {
         });
     }
 
-    fn toggle(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+    pub(super) fn toggle(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         let all_paused = self.jobs.iter().filter(|v| v.active()).all(Job::paused);
         for (i, job) in self.jobs.iter().enumerate() {
             if index.is_none_or(|v| v == i) && job.active() {
@@ -349,12 +378,24 @@ impl Workspace {
         self.pump(cx);
     }
 
+    pub(super) fn cancel_all(&mut self, cx: &mut Context<Self>) {
+        for job in &mut self.jobs {
+            if job.active() {
+                job.progress.cancelled.store(true, Relaxed);
+                if job.state == Status::Queued {
+                    job.state = Status::Cancelled
+                }
+            }
+        }
+        self.pump(cx);
+    }
+
     fn retry(&mut self, i: usize, replace: bool, cx: &mut Context<Self>) {
         let job = &mut self.jobs[i];
-        let mut task = job.task.clone();
-        task.replace = replace;
-        job.state = Status::Cancelled;
-        self.enqueue(vec![task], cx);
+        job.task.replace = replace;
+        job.state = Status::Queued;
+        job.progress = Arc::default();
+        self.start(cx);
     }
 
     fn resolve(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -367,7 +408,7 @@ impl Workspace {
             task.to.describe()
         );
         match &job.state {
-            Status::Conflict => self.confirm(
+            Status::Conflict => Self::confirm(
                 "Replace existing file?",
                 message,
                 "Replace",
@@ -376,7 +417,7 @@ impl Workspace {
                 cx,
                 move |s, _, cx| s.retry(i, true, cx),
             ),
-            Status::Failed(e) => self.confirm(
+            Status::Failed(e) => Self::confirm(
                 "Transfer failed",
                 format!("{message}\n\n{e}"),
                 "Retry",
@@ -422,6 +463,7 @@ impl Workspace {
         let route = format!("{} → {}", transfer.from.label(), transfer.to.label());
         h_flex()
             .h(px(41.))
+            .w_full()
             .px_4()
             .gap_3()
             .text_size(px(13.))
@@ -581,13 +623,12 @@ impl Workspace {
                     })),
             )
             .child(div().flex_1())
-            .when(count > 0, |el| {
+            .when(running + queued > 0, |el| {
                 el.child(
                     Button::new("pause-all")
                         .small()
                         .icon(if paused { I::Play } else { I::Pause })
                         .label(if paused { "Resume all" } else { "Pause all" })
-                        .disabled(running + queued == 0)
                         .on_click(cx.listener(|s, _, _, cx| s.toggle(None, cx))),
                 )
             })

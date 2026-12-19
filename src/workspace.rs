@@ -2,6 +2,7 @@ use gpui_kit_assets::IconName as I;
 mod browser;
 mod dialogs;
 mod queue;
+mod tray;
 
 use super::{
     profile::{Bookmark, Keys, Profile, Settings},
@@ -132,6 +133,8 @@ pub struct Workspace {
     collapsed: bool,
     sidebar: bool,
     limit: u64,
+    tray: Option<tray::Tray>,
+    quitting: bool,
 }
 
 impl Workspace {
@@ -143,6 +146,11 @@ impl Workspace {
             Err(err) => (Settings::default(), Some(format!("{err:#}"))),
         };
         let limit = settings.speed_limit;
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |w, cx| {
+            weak.update(cx, |s, cx| s.should_close(w, cx))
+                .unwrap_or(true)
+        });
         let mut view = Self {
             panes: Default::default(),
             active: 0,
@@ -158,6 +166,10 @@ impl Workspace {
             collapsed: false,
             sidebar: true,
             limit,
+            tray: tray::Tray::new(window, cx)
+                .map_err(|e| eprintln!("Tray unavailable: {e}"))
+                .ok(),
+            quitting: false,
         };
         if let Some(home) = dirs::home_dir() {
             view.navigate(0, Location::Local(home), cx);
@@ -294,6 +306,11 @@ impl Workspace {
             && source.selected.len() == 1
             && source.rows[*source.selected.first().unwrap()].kind == Kind::File;
         TitleBar::new()
+            .on_close_window(cx.listener(|s, _, w, cx| {
+                if s.should_close(w, cx) {
+                    w.remove_window()
+                }
+            }))
             .h(px(54.))
             .bg(rgb(BAR))
             .border_b_1()

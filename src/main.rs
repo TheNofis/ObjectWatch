@@ -18,21 +18,32 @@ fn main() -> anyhow::Result<()> {
             gpui_component::init(cx);
             gpui_component::set_locale("en");
             Theme::change(ThemeMode::Dark, None, cx);
-            let colors = &mut Theme::global_mut(cx).colors;
-            colors.primary = rgb(workspace::AMBER).into();
-            colors.primary_hover = rgb(0xffcf79).into();
-            colors.primary_active = rgb(0xe4a139).into();
-            colors.primary_foreground = rgb(0x211708).into();
-            colors.ring = colors.primary;
-            colors.background = rgb(workspace::BG).into();
-            colors.foreground = rgb(workspace::INK).into();
-            colors.border = rgb(workspace::LINE).into();
+            Theme::update(cx, |theme| {
+                let colors = &mut theme.colors;
+                colors.primary = rgb(workspace::AMBER).into();
+                colors.primary_hover = rgb(0xffcf79).into();
+                colors.primary_active = rgb(0xe4a139).into();
+                colors.primary_foreground = rgb(0x211708).into();
+                colors.ring = colors.primary;
+                colors.background = rgb(workspace::BG).into();
+                colors.foreground = rgb(workspace::INK).into();
+                colors.border = rgb(workspace::LINE).into();
+                colors.button_primary = colors.primary;
+                colors.button_primary_hover = colors.primary_hover;
+                colors.button_primary_active = colors.primary_active;
+                colors.button_primary_foreground = colors.primary_foreground;
+                colors.popover = rgb(0x1e2024).into();
+                colors.accent = rgb(0x303339).into();
+                colors.muted = rgb(0x25282c).into();
+                colors.muted_foreground = rgb(0xb6bcc5).into();
+            });
             let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(860.), px(560.))),
                     app_id: Some("ObjectWatch".into()),
+                    window_decorations: Some(WindowDecorations::Client),
                     titlebar: Some(TitlebarOptions {
                         title: Some("ObjectWatch".into()),
                         ..TitleBar::title_bar_options()

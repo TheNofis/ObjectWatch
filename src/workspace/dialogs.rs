@@ -43,7 +43,6 @@ fn check(id: &'static str, label: &'static str, flag: &Rc<Cell<bool>>) -> Checkb
 
 impl Workspace {
     pub(super) fn confirm(
-        &self,
         title: impl Into<SharedString>,
         message: String,
         accept: &'static str,
@@ -79,7 +78,6 @@ impl Workspace {
     }
 
     pub(super) fn prompt(
-        &self,
         title: impl Into<SharedString>,
         label: &'static str,
         value: &str,
@@ -164,7 +162,7 @@ impl Workspace {
         let path_style = Rc::new(Cell::new(original.path_style));
         let remember = Rc::new(Cell::new(original.stored_key || edit.is_none()));
         let error = Rc::new(RefCell::new(String::new()));
-        w.open_alert_dialog(cx, move |d, _, _| {
+        w.open_alert_dialog(cx, move |d, w, _| {
             let fields = fields.clone();
             let weak = weak.clone();
             let path_style = path_style.clone();
@@ -176,7 +174,7 @@ impl Workspace {
                 .id("connection-fields")
                 .overflow_y_scroll()
                 .gap_3()
-                .max_h(relative(0.65))
+                .max_h(w.viewport_size().height - px(218.))
                 .child(
                     h_flex()
                         .gap_3()
@@ -307,7 +305,7 @@ impl Workspace {
 
     fn remove_profile(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let p = self.settings.profiles[i].clone();
-        self.confirm(
+        Self::confirm(
             "Remove connection?",
             format!(
                 "Forget {} and its bookmarks on this computer? Remote objects will stay in place.",
@@ -496,7 +494,7 @@ impl Workspace {
             Location::Local(p) => ("Absolute folder path", p.display().to_string()),
             Location::S3(_, b, p) => ("Bucket and prefix", format!("{b}/{p}")),
         };
-        self.prompt(
+        Self::prompt(
             "Go to folder",
             label,
             &value,
@@ -529,7 +527,7 @@ impl Workspace {
     }
 
     pub(super) fn filter(&self, side: usize, w: &mut Window, cx: &mut Context<Self>) {
-        self.prompt(
+        Self::prompt(
             "Filter this folder",
             "Name contains",
             &self.panes[side].filter,
@@ -626,7 +624,7 @@ impl Workspace {
         } else {
             "New folder"
         };
-        self.prompt(title, "Name", "", "Create", w, cx, move |s, name, cx| {
+        Self::prompt(title, "Name", "", "Create", w, cx, move |s, name, cx| {
             validate_name(&name)?;
             let loc = loc.clone();
             s.task(
@@ -660,14 +658,33 @@ impl Workspace {
         } else {
             format!("{} selected items", items.len())
         };
-        self.confirm("Delete permanently?",format!("Delete {summary} from {}? Only empty folders and empty buckets can be removed here.",loc.describe()),"Delete",true,w,cx,move |s,_,cx|{
-            let loc=loc.clone();
-            let items=items.clone();
-            s.task(async move{
-                for item in items {loc.remove(&item).await.with_context(||format!("Could not delete {}",item.name))?;}
-                Ok(())
-            },Self::refresh_result,cx);
-        });
+        Self::confirm(
+            "Delete permanently?",
+            format!(
+                "Delete {summary} from {}? Only empty folders and empty buckets can be removed here.",
+                loc.describe()
+            ),
+            "Delete",
+            true,
+            w,
+            cx,
+            move |s, _, cx| {
+                let loc = loc.clone();
+                let items = items.clone();
+                s.task(
+                    async move {
+                        for item in items {
+                            loc.remove(&item)
+                                .await
+                                .with_context(|| format!("Could not delete {}", item.name))?;
+                        }
+                        Ok(())
+                    },
+                    Self::refresh_result,
+                    cx,
+                );
+            },
+        );
     }
 
     pub(super) fn rename(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -680,7 +697,7 @@ impl Workspace {
             return self.error("Select one file to rename", cx);
         }
         let item = selection[0].clone();
-        self.prompt(
+        Self::prompt(
             "Rename file",
             "New name",
             &item.name.clone(),
@@ -710,7 +727,7 @@ impl Workspace {
         }
         let loc = pane.location.clone().unwrap();
         let name = selection[0].name.clone();
-        self.prompt(
+        Self::prompt(
             format!("Share {name}"),
             "Expires in minutes · 1 to 10,080",
             "60",
@@ -759,6 +776,7 @@ impl Workspace {
                 "Share link",
                 "Delete",
                 "Settings",
+                "Quit",
             ] {
                 let weak = weak.clone();
                 list = list.child(Button::new(action).label(action).ghost().on_click(
@@ -773,6 +791,7 @@ impl Workspace {
                             "Properties" => s.details(w, cx),
                             "Share link" => s.share(w, cx),
                             "Delete" => s.delete(w, cx),
+                            "Quit" => s.quit(w, cx),
                             _ => s.preferences(w, cx),
                         });
                     },
