@@ -55,7 +55,7 @@ impl Job {
     pub(super) fn uses(&self, id: &str) -> bool {
         [&self.task.from, &self.task.to]
             .iter()
-            .any(|loc| matches!(loc, Location::S3(r,..) if r.profile.id == id))
+            .any(|loc| loc.profile_id() == Some(id))
     }
     fn speed(&self) -> u64 {
         if self.state != Status::Running || self.paused() {
@@ -87,7 +87,7 @@ impl Workspace {
         if files
             .iter()
             .flat_map(|f| [&f.from, &f.to])
-            .any(|loc| matches!(loc, Location::S3(r, ..) if !self.remotes.get(&r.profile.id).is_some_and(|current| Arc::ptr_eq(r, current))))
+            .any(|loc| !self.is_current(loc))
         {
             return self.warn("Connection changed. Select the files again", cx);
         }

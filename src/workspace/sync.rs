@@ -112,7 +112,7 @@ impl Workspace {
                                 .with_context(|| format!("Connect to {name} first"))?
                         }
                     };
-                    Ok(Location::S3(remote, bucket, prefix))
+                    remote.location(Some((bucket, prefix)))
                 }
             }
         }
@@ -127,7 +127,15 @@ impl Workspace {
             |s, (from, to), w, cx| {
                 for (side, loc) in [(1, to), (0, from)] {
                     match loc {
-                        Location::S3(r, b, p) => s.show_remote(r, side, Some((b, p)), cx),
+                        Location::S3(r, b, p) => {
+                            s.show_remote(Connection::S3(r), side, Some((b, p)), cx)
+                        }
+                        Location::Files(r, path) => s.show_remote(
+                            Connection::Files(r),
+                            side,
+                            Some((String::new(), path)),
+                            cx,
+                        ),
                         loc => s.navigate(side, loc, cx),
                     }
                 }

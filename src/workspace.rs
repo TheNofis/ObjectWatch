@@ -2,6 +2,7 @@ use gpui_kit_assets::IconName as I;
 mod browser;
 mod buckets;
 mod connections;
+use connections::Connection;
 mod dialogs;
 mod lifecycle;
 mod properties;
@@ -158,7 +159,7 @@ pub struct Workspace {
     focus: FocusHandle,
     settings: Settings,
     settings_error: Option<String>,
-    remotes: HashMap<String, Arc<Remote>>,
+    remotes: HashMap<String, Connection>,
     buckets: HashMap<String, Vec<String>>,
     recent: Vec<Location>,
     notice: Option<(String, bool)>,

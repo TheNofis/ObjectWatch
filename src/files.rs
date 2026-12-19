@@ -38,12 +38,16 @@ use tokio::{
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug)]
-pub struct UnknownHost(pub String);
+#[derive(Clone, Debug)]
+pub struct UnknownHost {
+    pub host: String,
+    pub port: u16,
+    pub fingerprint: String,
+}
 
 impl std::fmt::Display for UnknownHost {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "Verify the SSH host key {}", self.0)
+        write!(f, "Verify the SSH host key {}", self.fingerprint)
     }
 }
 impl std::error::Error for UnknownHost {}
@@ -65,7 +69,12 @@ impl client::Handler for HostKey {
             {
                 return Ok(true);
             }
-            return Err(UnknownHost(fingerprint).into());
+            return Err(UnknownHost {
+                host: self.host.clone(),
+                port: self.port,
+                fingerprint,
+            }
+            .into());
         }
         ensure!(
             self.expected == fingerprint,

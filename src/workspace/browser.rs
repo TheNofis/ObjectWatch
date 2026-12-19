@@ -140,7 +140,7 @@ impl Workspace {
                     ),
             );
             if let Some(buckets) = buckets
-                && let Some(remote) = self.remotes.get(&p.id)
+                && let Some(Connection::S3(remote)) = self.remotes.get(&p.id)
             {
                 for (j, b) in buckets.iter().take(10).enumerate() {
                     let remote = remote.clone();

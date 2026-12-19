@@ -6,7 +6,95 @@ use std::{
     rc::Rc,
 };
 
+use crate::{
+    files::{FileServer, UnknownHost},
+    profile::{Protocol, ServerSettings, server_folder},
+};
+mod form;
+
+#[derive(Clone)]
+pub(super) enum Connection {
+    S3(Arc<Remote>),
+    Files(Arc<FileServer>),
+}
+
+impl Connection {
+    pub(super) fn profile(&self) -> &Profile {
+        match self {
+            Self::S3(r) => &r.profile,
+            Self::Files(r) => &r.profile,
+        }
+    }
+
+    pub(super) fn location(&self, target: Option<(String, String)>) -> Result<Location> {
+        Ok(match self {
+            Self::S3(r) => {
+                let (bucket, prefix) =
+                    target.unwrap_or_else(|| (r.profile.bucket.clone(), String::new()));
+                Location::S3(r.clone(), bucket, prefix)
+            }
+            Self::Files(r) => {
+                let path = match target {
+                    None => r.start.clone(),
+                    Some((bucket, path)) => {
+                        ensure!(bucket.is_empty(), "This bookmark requires S3");
+                        server_folder(&path)?
+                    }
+                };
+                Location::Files(r.clone(), path)
+            }
+        })
+    }
+
+    async fn probe(&self) -> Result<()> {
+        match self {
+            Self::Files(r) => {
+                r.list(&r.start).await?;
+            }
+            Self::S3(r) if r.profile.bucket.is_empty() => {
+                r.client
+                    .list_buckets()
+                    .max_buckets(1)
+                    .send()
+                    .await
+                    .context("Cannot list buckets. Try a starting bucket")?;
+            }
+            Self::S3(r) => {
+                r.client
+                    .list_objects_v2()
+                    .bucket(&r.profile.bucket)
+                    .max_keys(1)
+                    .send()
+                    .await
+                    .context("Cannot list the starting bucket")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Location {
+    pub(super) fn profile_id(&self) -> Option<&str> {
+        match self {
+            Self::Local(_) => None,
+            Self::Files(r, _) => Some(&r.profile.id),
+            Self::S3(r, ..) => Some(&r.profile.id),
+        }
+    }
+}
+
 impl Workspace {
+    pub(super) fn is_current(&self, loc: &Location) -> bool {
+        let Some(id) = loc.profile_id() else {
+            return true;
+        };
+        match (loc, self.remotes.get(id)) {
+            (Location::S3(r, ..), Some(Connection::S3(c))) => Arc::ptr_eq(r, c),
+            (Location::Files(r, _), Some(Connection::Files(c))) => Arc::ptr_eq(r, c),
+            _ => false,
+        }
+    }
+
     pub(super) fn connection(
         &mut self,
         edit: Option<usize>,
@@ -32,96 +120,27 @@ impl Workspace {
         let original = edit
             .map(|i| self.settings.profiles[i].clone())
             .unwrap_or_default();
-        let fields = [
-            input(&original.name, "Studio", false, w, cx),
-            input(
-                &original.endpoint,
-                "Leave blank for Amazon S3",
-                false,
-                w,
-                cx,
-            ),
-            input(&original.region, "AWS default", false, w, cx),
-            input(&original.bucket, "List all buckets", false, w, cx),
-            input(
-                &original.aws_profile,
-                "Default credential chain",
-                false,
-                w,
-                cx,
-            ),
-            input(
-                "",
-                if original.stored_key {
-                    "Keep saved keys"
-                } else {
-                    "Access key ID"
-                },
-                false,
-                w,
-                cx,
-            ),
-            input("", "Secret access key", true, w, cx),
-            input("", "Optional temporary token", true, w, cx),
-        ];
+        let form = Rc::new(form::Form::new(original, w, cx));
         let weak = cx.weak_entity();
-        let path_style = Rc::new(Cell::new(original.path_style));
-        let remember = Rc::new(Cell::new(original.stored_key || edit.is_none()));
-        let error = Rc::new(RefCell::new(String::new()));
-        let pending = Rc::new(Cell::new(false));
         w.open_alert_dialog(cx, move |d, w, _| {
-            let fields = fields.clone();
+            let form = form.clone();
+            let original = &form.original;
             let weak = weak.clone();
-            let path_style = path_style.clone();
-            let remember = remember.clone();
-            let original = original.clone();
-            let error = error.clone();
             let target = target.clone();
-            let pending = pending.clone();
-            let msg = error.borrow().clone();
+            let msg = form.error.borrow().clone();
+            let verifying = form.verifying();
             let available = if msg.is_empty() { 218. } else { 290. };
-            let hint = if remember.get() && original.stored_key {
-                "Leave the keys blank to reuse the credentials in your keychain."
-            } else if remember.get() {
-                "Leave credentials blank to use the default AWS credentials."
-            } else {
-                "Keys are used for this session only. The profile stays on this device."
-            };
             let body = v_flex()
                 .id("connection-fields")
                 .overflow_y_scroll()
-                .gap_3()
                 .max_h(w.viewport_size().height - px(available))
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .child(field("Connection name", &fields[0]))
-                        .child(field("Region", &fields[2])),
-                )
-                .child(field("S3 endpoint", &fields[1]))
-                .child(field("Starting bucket", &fields[3]))
-                .child(check("path-style", "Use path-style URLs", &path_style))
-                .child(field(
-                    "AWS profile · shared credentials, SSO or role",
-                    &fields[4],
-                ))
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .child(field("Access key ID", &fields[5]))
-                        .child(field("Secret access key", &fields[6])),
-                )
-                .child(field("Session token", &fields[7]))
-                .child(check(
-                    "remember",
-                    "Save access keys in the system keychain",
-                    &remember,
-                ))
-                .child(div().text_size(px(12.)).text_color(rgb(SUB)).child(hint));
+                .child(form.body());
             d.confirm()
                 .width(px(554.))
                 .title(
-                    text(if original.ask_for_keys && !original.name.is_empty() {
+                    text(if verifying {
+                        "Verify SSH host key".to_string()
+                    } else if original.ask_for_keys && !original.name.is_empty() {
                         format!("Connect to {}", original.name)
                     } else if edit.is_some() {
                         "Edit connection".to_string()
@@ -138,7 +157,7 @@ impl Workspace {
                         .max_h(px(64.));
                     el.child(feedback.text_size(px(13.)).text_color(rgb(WARN)).child(msg))
                 })
-                .when_some(edit, |el, i| {
+                .when_some(edit.filter(|_| !verifying), |el, i| {
                     let weak = weak.clone();
                     el.child(
                         h_flex().pt_2().child(
@@ -146,7 +165,7 @@ impl Workspace {
                                 .ghost()
                                 .text_color(rgb(WARN))
                                 .small()
-                                .disabled(pending.get())
+                                .disabled(form.pending.get())
                                 .label("Remove connection…")
                                 .on_click(move |_, w, cx| {
                                     w.close_dialog(cx);
@@ -155,134 +174,55 @@ impl Workspace {
                         ),
                     )
                 })
-                .button_props(DialogButtonProps::default().ok_text(if pending.get() {
+                .button_props(DialogButtonProps::default().ok_text(if form.pending.get() {
                     "Checking…"
+                } else if verifying {
+                    "Trust & connect"
                 } else {
                     "Connect"
                 }))
                 .on_ok(move |_, w, cx| {
-                    if pending.get() {
+                    if form.pending.get() {
                         return false;
                     }
-                    let [
-                        name,
-                        endpoint,
-                        region,
-                        bucket,
-                        aws_profile,
-                        access,
-                        secret,
-                        token,
-                    ] = fields
-                        .each_ref()
-                        .map(|f| f.read(cx).value().trim().to_owned());
-                    let has_keys = !access.is_empty() || !secret.is_empty() || !token.is_empty();
-                    let profile = Profile {
-                        id: if original.id.is_empty() {
-                            uuid::Uuid::new_v4().to_string()
-                        } else {
-                            original.id.clone()
-                        },
-                        name,
-                        server: None,
-                        endpoint,
-                        region,
-                        bucket,
-                        aws_profile,
-                        path_style: path_style.get(),
-                        stored_key: remember.get() && (has_keys || original.stored_key),
-                        ask_for_keys: has_keys && !remember.get(),
-                        // Keep the old credential intact until settings have been committed.
-                        credential_id: if remember.get() && has_keys {
-                            Some(uuid::Uuid::new_v4().to_string())
-                        } else if remember.get() {
-                            original.credential_id.clone()
-                        } else {
-                            None
-                        },
-                    };
                     let result = weak.update(cx, |s, cx| -> Result<()> {
-                        profile.validate()?;
+                        let (profile, keys) = form.read(cx)?;
                         s.check_idle(&profile.id)?;
                         ensure!(
                             !s.settings.profiles.iter().any(|p| p.id != profile.id
                                 && p.name.eq_ignore_ascii_case(&profile.name)),
                             "This connection name is already in use"
                         );
-                        ensure!(
-                            !has_keys
-                                || (profile.aws_profile.is_empty()
-                                    && !access.is_empty()
-                                    && !secret.is_empty()),
-                            "Use an AWS profile or enter both keys"
-                        );
-                        ensure!(
-                            !profile.stored_key
-                                || has_keys
-                                || original.endpoint == profile.endpoint,
-                            "Re-enter keys for the new endpoint"
-                        );
-                        ensure!(
-                            has_keys
-                                || !(original.stored_key || original.ask_for_keys)
-                                || profile.stored_key
-                                || !profile.aws_profile.is_empty(),
-                            "Enter keys for this session or choose an AWS profile"
-                        );
-                        let keys = has_keys.then_some(Keys {
-                            access,
-                            secret,
-                            token,
-                        });
                         let save_keys = if profile.stored_key {
                             keys.as_ref().map(serde_json::to_vec).transpose()?
                         } else {
                             None
                         };
                         let connection = Self::prepare_remote(profile, keys, cx);
-                        pending.set(true);
-                        error.borrow_mut().clear();
+                        form.pending.set(true);
+                        form.error.borrow_mut().clear();
                         w.refresh();
-                        let checking = pending.clone();
-                        let feedback = Rc::downgrade(&error);
+                        let feedback = Rc::downgrade(&form);
                         let target = target.clone();
                         let task = tokio::spawn(async move {
                             let remote = connection.await?;
-                            let bucket = &remote.profile.bucket;
-                            if bucket.is_empty() {
-                                remote
-                                    .client
-                                    .list_buckets()
-                                    .max_buckets(1)
-                                    .send()
-                                    .await
-                                    .context("Cannot list buckets. Try a starting bucket")?;
-                            } else {
-                                remote
-                                    .client
-                                    .list_objects_v2()
-                                    .bucket(bucket)
-                                    .max_keys(1)
-                                    .send()
-                                    .await
-                                    .context("Cannot list the starting bucket")?;
-                            }
+                            remote.probe().await?;
                             Ok::<_, anyhow::Error>(remote)
                         });
                         cx.spawn_in(w, async move |this, cx| {
                             let result = task.await.unwrap_or_else(|e| Err(e.into()));
-                            let Some(error) = feedback.upgrade() else {
+                            let Some(form) = feedback.upgrade() else {
                                 return;
                             };
                             let _ = this.update_in(cx, |s, w, cx| {
-                                checking.set(false);
+                                form.pending.set(false);
                                 match result {
                                     Ok(remote) => {
                                         w.close_dialog(cx);
                                         s.store_profile(remote, save_keys, side, target, cx);
                                     }
                                     Err(e) => {
-                                        *error.borrow_mut() = error_message(&e);
+                                        form.failed(e);
                                         w.refresh();
                                     }
                                 }
@@ -292,7 +232,7 @@ impl Workspace {
                         Ok(())
                     });
                     if let Ok(Err(e)) = result {
-                        *error.borrow_mut() = error_message(&e);
+                        *form.error.borrow_mut() = error_message(&e);
                         w.refresh();
                         return false;
                     }
@@ -342,7 +282,7 @@ impl Workspace {
         self.pump(cx);
         self.remotes.remove(id);
         self.buckets.remove(id);
-        let keep = |l: &Location| !matches!(l,Location::S3(r,..) if r.profile.id==id);
+        let keep = |l: &Location| l.profile_id() != Some(id);
         self.recent.retain(keep);
         for tabs in &mut self.panes {
             tabs.connecting += 1;
@@ -369,26 +309,27 @@ impl Workspace {
 
     fn store_profile(
         &mut self,
-        remote: Arc<Remote>,
+        remote: Connection,
         keys: Option<Vec<u8>>,
         side: usize,
         target: Option<(String, String)>,
         cx: &mut Context<Self>,
     ) {
         let staged = keys.is_some();
-        let write = keys.map(|bytes| cx.write_credentials(&remote.profile.key_id(), "s3", &bytes));
+        let write = keys
+            .map(|bytes| cx.write_credentials(&remote.profile().key_id(), "ObjectWatch", &bytes));
         cx.spawn(async move |this, cx| {
             if let Some(write) = write
                 && let Err(e) = write.await
             {
                 let _ = this.update(cx, |s, cx| {
-                    let msg = "Uncheck Save access keys to connect for this session.";
+                    let msg = "Turn off keychain storage to connect for this session.";
                     s.warn(format!("Keychain unavailable: {e}. {msg}"), cx)
                 });
                 return;
             }
             let _ = this.update(cx, |s, cx| {
-                let p = &remote.profile;
+                let p = remote.profile();
                 let mut next = s.settings.clone();
                 let mut old_key = None;
                 if let Some(prev) = next.profiles.iter_mut().find(|old| old.id == p.id) {
@@ -423,19 +364,24 @@ impl Workspace {
         p: Profile,
         keys: Option<Keys>,
         cx: &App,
-    ) -> impl Future<Output = Result<Arc<Remote>>> + Send + use<> {
+    ) -> impl Future<Output = Result<Connection>> + Send + use<> {
         let read = (p.stored_key && keys.is_none()).then(|| cx.read_credentials(&p.key_id()));
         async move {
             let keys = if let Some(read) = read {
-                let (_, bytes) = read
-                    .await?
-                    .context("No keys in the keychain. Edit the connection to add keys.")?;
+                let (_, bytes) = read.await?.context(
+                    "No credentials in the keychain. Edit the connection to sign in again.",
+                )?;
                 Some(serde_json::from_slice(&bytes)?)
             } else {
                 keys
             };
-            let client = p.connect(keys).await?;
-            Ok(Arc::new(Remote { client, profile: p }))
+            if p.server.is_some() {
+                let password = keys.map(|k| k.secret).unwrap_or_default();
+                Ok(Connection::Files(FileServer::connect(p, password).await?))
+            } else {
+                let client = p.connect(keys).await?;
+                Ok(Connection::S3(Arc::new(Remote { client, profile: p })))
+            }
         }
     }
 
@@ -448,8 +394,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(remote) = self.remotes.get(&p.id) {
-            let (bucket, prefix) = target.unwrap_or((p.bucket, String::new()));
-            self.navigate(side, Location::S3(remote.clone(), bucket, prefix), cx);
+            match remote.location(target) {
+                Ok(loc) => self.navigate(side, loc, cx),
+                Err(err) => self.error(err, cx),
+            }
         } else if p.ask_for_keys {
             let i = self.settings.profiles.iter().position(|v| v.id == p.id);
             self.profile_form(i, side, target, w, cx)
@@ -476,26 +424,33 @@ impl Workspace {
 
     pub(super) fn show_remote(
         &mut self,
-        remote: Arc<Remote>,
+        remote: Connection,
         side: usize,
         target: Option<(String, String)>,
         cx: &mut Context<Self>,
     ) {
-        let profile = &remote.profile;
+        let profile = remote.profile();
         if !self.settings.profiles.contains(profile) {
             return self.warn("Connection changed. Open the location again", cx);
         }
-        let (bucket, prefix) = target.unwrap_or_else(|| (profile.bucket.clone(), String::new()));
-        if !bucket.is_empty() {
-            self.buckets
-                .insert(profile.id.clone(), vec![bucket.clone()]);
-        }
-        let remote = self
+        let id = profile.id.clone();
+        let loc = match self
             .remotes
-            .entry(profile.id.clone())
+            .entry(id.clone())
             .or_insert(remote)
-            .clone();
+            .location(target)
+        {
+            Ok(loc) => loc,
+            Err(e) => return self.error(e, cx),
+        };
+        if let Location::S3(_, bucket, _) = &loc
+            && !bucket.is_empty()
+        {
+            self.buckets
+                .entry(id)
+                .or_insert_with(|| vec![bucket.clone()]);
+        }
         self.notice = None;
-        self.navigate(side, Location::S3(remote, bucket, prefix), cx);
+        self.navigate(side, loc, cx);
     }
 }

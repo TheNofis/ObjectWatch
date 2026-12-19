@@ -87,7 +87,7 @@ async fn ssh_trust_and_encrypted_private_key() -> Result<()> {
         .await
         .err()
         .context("Untrusted server accepted")?;
-    assert_eq!(error.downcast::<UnknownHost>()?.0, fingerprint);
+    assert_eq!(error.downcast::<UnknownHost>()?.fingerprint, fingerprint);
     p.server.as_mut().unwrap().fingerprint = "SHA256:wrong".into();
     let error = connect(p.clone())
         .await

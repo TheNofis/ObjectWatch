@@ -85,14 +85,7 @@ impl Workspace {
                 Ok((loc, query, page))
             },
             move |s, (loc, query, page), w, cx| {
-                let Location::S3(remote, ..) = &loc else {
-                    return;
-                };
-                if !s
-                    .remotes
-                    .get(&remote.profile.id)
-                    .is_some_and(|r| Arc::ptr_eq(r, remote))
-                {
+                if !s.is_current(&loc) {
                     return s.warn("Connection changed. Search again", cx);
                 }
                 let weak = cx.weak_entity();
