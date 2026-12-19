@@ -9,6 +9,7 @@ enum Status {
     Conflict,
     Failed(String),
     Complete,
+    Skipped,
     Cancelled,
 }
 
@@ -20,9 +21,19 @@ pub(super) struct Job {
     paused_at: Option<Instant>,
 }
 
+fn alternate_name(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem} (copy).{ext}"),
+        _ => format!("{name} (copy)"),
+    }
+}
+
 impl Job {
     fn done(&self) -> bool {
-        matches!(self.state, Status::Complete | Status::Cancelled)
+        matches!(
+            self.state,
+            Status::Complete | Status::Skipped | Status::Cancelled
+        )
     }
     fn paused(&self) -> bool {
         self.paused_at.is_some()
@@ -73,9 +84,11 @@ impl Workspace {
         if self.quitting {
             return;
         }
-        if files.iter().flat_map(|f| [&f.from, &f.to]).any(|loc| {
-            matches!(loc, Location::S3(r, ..) if !self.remotes.get(&r.profile.id).is_some_and(|current| Arc::ptr_eq(r, current)))
-        }) {
+        if files
+            .iter()
+            .flat_map(|f| [&f.from, &f.to])
+            .any(|loc| matches!(loc, Location::S3(r, ..) if !self.remotes.get(&r.profile.id).is_some_and(|current| Arc::ptr_eq(r, current))))
+        {
             return self.warn("Connection changed. Select the files again", cx);
         }
         self.jobs.extend(files.into_iter().map(|task| Job {
@@ -326,6 +339,29 @@ impl Workspace {
         self.start(cx);
     }
 
+    fn keep_both(ticket: Arc<Progress>, name: &str, w: &mut Window, cx: &mut Context<Self>) {
+        Self::prompt(
+            "Keep both files",
+            "Destination filename",
+            &alternate_name(name),
+            "Transfer",
+            w,
+            cx,
+            move |s, value, cx| {
+                validate_name(&value)?;
+                let i = s
+                    .jobs
+                    .iter()
+                    .position(|j| Arc::ptr_eq(&j.progress, &ticket))
+                    .context("The transfer was removed")?;
+                ensure!(value != s.jobs[i].task.name, "Choose a different name");
+                s.jobs[i].task.name = value;
+                s.retry(i, false, cx);
+                Ok(())
+            },
+        );
+    }
+
     fn resolve(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let job = &self.jobs[i];
         let task = &job.task;
@@ -335,6 +371,9 @@ impl Workspace {
             task.from.describe(),
             task.to.describe()
         );
+        if let Some(version) = &task.version {
+            message.push_str(&format!("\nVersion   {version}"));
+        }
         if let Some(current) = &task.replace {
             message.push_str(&format!(
                 "\n\nExisting file   {}\nIncoming file   {}",
@@ -342,16 +381,60 @@ impl Workspace {
                 bytes(task.item.size)
             ));
         }
+        let ticket = job.progress.clone();
         match &job.state {
-            Status::Conflict => Self::confirm(
-                "Replace existing file?",
-                message,
-                "Replace",
-                true,
-                w,
-                cx,
-                move |s, _, cx| s.retry(i, true, cx),
-            ),
+            Status::Conflict => {
+                let weak = cx.weak_entity();
+                let name = task.name.clone();
+                if task.move_source {
+                    message.push_str("\n\nMoving removes the source after a successful copy.");
+                }
+                w.open_dialog(cx, move |d, w, _| {
+                    let mut buttons = h_flex().gap_2().justify_end().pt_4();
+                    for choice in ["Skip", "Keep both…", "Replace"] {
+                        let weak = weak.clone();
+                        let name = name.clone();
+                        let ticket = ticket.clone();
+                        buttons = buttons.child(
+                            Button::new(choice)
+                                .label(choice)
+                                .when(choice == "Skip", |b| b.ghost())
+                                .when(choice == "Replace", |b| b.danger())
+                                .when(choice == "Keep both…", |b| b.primary())
+                                .on_click(move |_, w, cx| {
+                                    w.close_dialog(cx);
+                                    let _ = weak.update(cx, |s, cx| {
+                                        let Some(i) = s
+                                            .jobs
+                                            .iter()
+                                            .position(|j| Arc::ptr_eq(&j.progress, &ticket))
+                                        else {
+                                            return;
+                                        };
+                                        match choice {
+                                            "Skip" => {
+                                                s.jobs[i].state = Status::Skipped;
+                                                s.pump(cx);
+                                            }
+                                            "Replace" => s.retry(i, true, cx),
+                                            _ => Self::keep_both(ticket.clone(), &name, w, cx),
+                                        }
+                                    });
+                                }),
+                        );
+                    }
+                    d.title("File already exists")
+                        .width(px(520.))
+                        .child(
+                            div()
+                                .id("conflict-details")
+                                .max_h(w.viewport_size().height - px(254.))
+                                .overflow_y_scroll()
+                                .child(message.clone()),
+                        )
+                        .child(buttons)
+                });
+            }
             Status::Failed(e) => Self::confirm(
                 "Transfer failed",
                 format!("{message}\n\n{e}"),
@@ -359,7 +442,15 @@ impl Workspace {
                 false,
                 w,
                 cx,
-                move |s, _, cx| s.retry(i, false, cx),
+                move |s, _, cx| {
+                    if let Some(i) = s
+                        .jobs
+                        .iter()
+                        .position(|j| Arc::ptr_eq(&j.progress, &ticket))
+                    {
+                        s.retry(i, false, cx);
+                    }
+                },
             ),
             _ => (),
         }
@@ -382,6 +473,7 @@ impl Workspace {
             Status::Conflict => "File exists",
             Status::Failed(_) => "Failed",
             Status::Complete => "Complete",
+            Status::Skipped => "Skipped",
             Status::Cancelled => "Cancelled",
             _ if job.progress.cancelled.load(Relaxed) => "Cancelling",
             _ if paused => "Paused",
@@ -505,6 +597,7 @@ impl Workspace {
         let mut paused_count = 0;
         let mut queued = 0;
         let mut attention = 0;
+        let mut conflicts = 0;
         let mut up = 0;
         let mut down = 0;
         let mut indices = vec![];
@@ -523,7 +616,11 @@ impl Workspace {
                     }
                 }
                 Status::Queued => queued += 1,
-                Status::Failed(_) | Status::Conflict => attention += 1,
+                Status::Conflict => {
+                    attention += 1;
+                    conflicts += 1;
+                }
+                Status::Failed(_) => attention += 1,
                 _ => (),
             }
         }
@@ -562,6 +659,22 @@ impl Workspace {
                     })),
             )
             .child(div().flex_1())
+            .when(!self.history && conflicts > 1, |el| {
+                el.child(
+                    Button::new("skip-conflicts")
+                        .small()
+                        .ghost()
+                        .label(format!("Skip {conflicts} conflicts"))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            for job in &mut s.jobs {
+                                if job.state == Status::Conflict {
+                                    job.state = Status::Skipped;
+                                }
+                            }
+                            s.pump(cx);
+                        })),
+                )
+            })
             .when(self.history && !indices.is_empty(), |el| {
                 el.child(
                     Button::new("clear-history")
@@ -695,5 +808,17 @@ impl Workspace {
                 };
                 el.child(head).child(content).child(foot)
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::alternate_name;
+
+    #[test]
+    fn alternate_names_keep_extensions_and_hidden_file_prefixes() {
+        assert_eq!(alternate_name("report.2.txt"), "report.2 (copy).txt");
+        assert_eq!(alternate_name(".env"), ".env (copy)");
+        assert_eq!(alternate_name("LICENSE"), "LICENSE (copy)");
     }
 }
