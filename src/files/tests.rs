@@ -16,18 +16,37 @@ fn listing_preserves_names_and_rejects_traversal() -> Result<()> {
             "type=file;size=41;modify=20260201081501; a b; 雪.txt".into(),
         ],
         true,
+        None,
     )?;
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].kind, Kind::Folder);
     assert!(rows[1].modified.is_some());
     assert_eq!(rows[1].name, "a b; 雪.txt");
     assert_eq!(rows[1].size, 41);
-    assert!(ftp_entries(vec!["type=file; ../outside".into()], true).is_err());
+    assert!(ftp_entries(vec!["type=file; ../outside".into()], true, None).is_err());
     let rows = ftp_entries(
         vec!["-rw-r--r-- 1 user group 18 Nov 05 2025 hello world".into()],
         false,
+        None,
     )?;
     assert_eq!(rows[0].name, "hello world");
+    Ok(())
+}
+
+#[test]
+fn hidden_symlinks_still_block_writes() -> Result<()> {
+    for (line, mlsd) in [
+        (
+            "lrwxrwxrwx 1 user group 5 Nov 05 2025 alias -> other",
+            false,
+        ),
+        ("type=link; alias", true),
+        ("type=OS.unix=slink:other; alias", true),
+    ] {
+        assert!(ftp_entries(vec![line.into()], mlsd, None)?.is_empty());
+        assert!(ftp_entries(vec![line.into()], mlsd, Some("other"))?.is_empty());
+        assert!(ftp_entries(vec![line.into()], mlsd, Some("alias")).is_err());
+    }
     Ok(())
 }
 

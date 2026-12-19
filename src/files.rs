@@ -269,19 +269,30 @@ fn unsupported(status: Status) -> bool {
     )
 }
 
-fn ftp_entries(lines: Vec<String>, mlsd: bool) -> Result<Vec<Entry>> {
+fn ftp_entries(lines: Vec<String>, mlsd: bool, lookup: Option<&str>) -> Result<Vec<Entry>> {
     let mut rows = vec![];
     for line in lines {
         if line.is_empty() || (!mlsd && line.starts_with("total ")) {
             continue;
         }
         let file = if mlsd {
-            let facts = line.split_once("; ").map(|(f, _)| f).unwrap_or_default();
-            if facts.split(';').any(|v| {
-                v.eq_ignore_ascii_case("type=cdir")
-                    || v.eq_ignore_ascii_case("type=pdir")
-                    || v.to_ascii_lowercase().starts_with("type=os.unix=slink")
-            }) {
+            let (facts, name) = line
+                .split_once("; ")
+                .context("Invalid FTP directory entry")?;
+            if lookup.is_some_and(|wanted| wanted != name) {
+                continue;
+            }
+            if facts
+                .split(';')
+                .any(|v| v.eq_ignore_ascii_case("type=cdir") || v.eq_ignore_ascii_case("type=pdir"))
+            {
+                continue;
+            }
+            if facts
+                .split(';')
+                .any(|v| v.to_ascii_lowercase().starts_with("type=os.unix=slink"))
+            {
+                ensure!(lookup.is_none(), "Cannot follow a server symlink");
                 continue;
             }
             ListParser::parse_mlsd(&line)
@@ -289,12 +300,30 @@ fn ftp_entries(lines: Vec<String>, mlsd: bool) -> Result<Vec<Entry>> {
             ListParser::parse_posix(&line).or_else(|_| ListParser::parse_dos(&line))
         }
         .map_err(|_| anyhow::anyhow!("Cannot safely read a server directory entry"))?;
-        if matches!(file.name(), "." | "..") || file.is_symlink() {
+        if matches!(file.name(), "." | "..")
+            || lookup.is_some_and(|name| file.name() != name)
+            || (lookup.is_none() && file.is_symlink())
+        {
             continue;
         }
         rows.push(ftp_entry(file.name(), &file)?);
     }
     Ok(rows)
+}
+
+async fn ftp_list(
+    ftp: &mut AsyncRustlsFtpStream,
+    dir: &str,
+    lookup: Option<&str>,
+) -> Result<Vec<Entry>> {
+    ftp.cwd(dir).await?;
+    match ftp.mlsd(None).await {
+        Ok(lines) => ftp_entries(lines, true, lookup),
+        Err(FtpError::UnexpectedResponse(r)) if unsupported(r.status) => {
+            ftp_entries(ftp.list(None).await?, false, lookup)
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 impl Session {
@@ -325,16 +354,7 @@ impl Session {
                     (t.is_dir() || t.is_file()).then(|| ssh_entry(row.file_name(), row.metadata()))
                 })
                 .collect(),
-            Self::Ftp(f) => {
-                f.cwd(dir).await?;
-                match f.mlsd(None).await {
-                    Ok(lines) => ftp_entries(lines, true),
-                    Err(FtpError::UnexpectedResponse(r)) if unsupported(r.status) => {
-                        ftp_entries(f.list(None).await?, false)
-                    }
-                    Err(e) => Err(e.into()),
-                }
-            }
+            Self::Ftp(f) => ftp_list(f, dir, None).await,
         }
     }
 
@@ -362,7 +382,7 @@ impl Session {
                         if unsupported(r.status) || r.status == Status::FileUnavailable => {}
                     Err(e) => return Err(e.into()),
                 }
-                Ok(self.list(dir).await?.into_iter().find(|e| e.name == name))
+                Ok(ftp_list(ftp, dir, Some(name)).await?.pop())
             }
         }
     }
