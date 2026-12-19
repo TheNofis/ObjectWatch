@@ -100,7 +100,8 @@ impl Location {
             Self::Local(path) => {
                 let mut dir = tokio::fs::read_dir(path).await?;
                 while let Some(item) = dir.next_entry().await? {
-                    let meta = match item.metadata().await {
+                    // Windows directory entries can cache stale timestamps for recently changed folders.
+                    let meta = match tokio::fs::symlink_metadata(item.path()).await {
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                         result => result?,
                     };
