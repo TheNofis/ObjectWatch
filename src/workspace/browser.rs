@@ -183,6 +183,9 @@ impl Workspace {
                     .unwrap_or(p.as_os_str())
                     .to_string_lossy()
                     .to_string(),
+                Bookmark::Remote { bucket, .. } if bucket.is_empty() => {
+                    self.settings.describe(bookmark)
+                }
                 Bookmark::Remote { bucket, prefix, .. } => {
                     if prefix.is_empty() {
                         bucket.clone()

@@ -374,6 +374,16 @@ mod tests {
             ..Default::default()
         };
         p.validate()?;
+        let settings = Settings {
+            profiles: vec![p.clone()],
+            ..Settings::default()
+        };
+        let root = Bookmark::Remote {
+            profile: p.id.clone(),
+            bucket: String::new(),
+            prefix: "/".into(),
+        };
+        assert_eq!(settings.describe(&root), "Library · /");
         let id = p.key_id();
         p.server.as_mut().unwrap().protocol = Protocol::Ftp;
         assert_ne!(id, p.key_id());
