@@ -6,6 +6,7 @@ mod dialogs;
 mod properties;
 mod queue;
 mod sync;
+mod tabs;
 mod tray;
 mod versions;
 
@@ -93,9 +94,8 @@ struct Pane {
     descending: bool,
     filter: String,
     scroll: UniformListScrollHandle,
-    loading: bool,
-    generation: u64,
-    connecting: u64,
+    loading: Option<uuid::Uuid>,
+    stale: bool,
     error: Option<String>,
 }
 
@@ -125,7 +125,7 @@ impl Pane {
 }
 
 pub struct Workspace {
-    panes: [Pane; 2],
+    panes: [tabs::Tabs; 2],
     active: usize,
     focus: FocusHandle,
     settings: Settings,
@@ -248,9 +248,9 @@ impl Workspace {
         let Some(location) = pane.location.clone() else {
             return;
         };
-        pane.generation += 1;
-        let generation = pane.generation;
-        pane.loading = true;
+        let request = uuid::Uuid::new_v4();
+        pane.loading = Some(request);
+        pane.stale = false;
         pane.rows.clear();
         pane.selected.clear();
         pane.anchor = None;
@@ -267,11 +267,14 @@ impl Workspace {
                 Ok(rows)
             },
             move |this, result, _| {
-                let pane = &mut this.panes[side];
-                if generation != pane.generation {
+                let Some(pane) = this.panes[side]
+                    .pages
+                    .iter_mut()
+                    .find(|p| p.loading == Some(request))
+                else {
                     return;
-                }
-                pane.loading = false;
+                };
+                pane.loading = None;
                 match result {
                     Ok(mut rows) => {
                         if let Some(Location::S3(r, ..)) = root {
@@ -296,6 +299,9 @@ impl Workspace {
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
         for side in 0..2 {
+            for tab in &mut self.panes[side].pages {
+                tab.stale = tab.location.is_some();
+            }
             self.reload(side, cx)
         }
     }

@@ -356,6 +356,19 @@ impl Workspace {
             "l" if modifiers.secondary(cx) => self.address(side, window, cx),
             "b" if modifiers.secondary(cx) => self.sidebar = !self.sidebar,
             "n" if modifiers.secondary(cx) => self.create(window, cx),
+            "t" if modifiers.secondary(cx) => {
+                let current = pane.location.clone();
+                self.new_tab(side, current, cx)
+            }
+            "w" if modifiers.secondary(cx) => {
+                let i = pane.index;
+                self.select_tab(side, i, true, window, cx)
+            }
+            "tab" if modifiers.control => {
+                let n = pane.pages.len();
+                let i = (pane.index + if modifiers.shift { n - 1 } else { 1 }) % n;
+                self.select_tab(side, i, false, window, cx);
+            }
             "tab" if self.focus.is_focused(window) => self.active = 1 - side,
             "backspace" => self.up(side, cx),
             "escape" => {
@@ -415,6 +428,8 @@ impl Workspace {
             .unwrap_or_else(|| "—".into());
         let name = item.name.clone();
         let view = cx.weak_entity();
+        let kind = item.kind;
+        let remote = matches!(pane.location, Some(Location::S3(..)));
         h_flex()
             .id((if side == 0 { "left" } else { "right" }, index))
             .w_full()
@@ -478,6 +493,7 @@ impl Workspace {
             .context_menu(move |mut menu, _, _| {
                 for action in [
                     "Open",
+                    "Open in new tab",
                     "Copy to other pane",
                     "Move to other pane",
                     "Rename",
@@ -485,10 +501,28 @@ impl Workspace {
                     "Properties",
                     "Delete",
                 ] {
+                    if (action == "Share link" && (!remote || kind != Kind::File))
+                        || (action == "Open in new tab" && kind == Kind::File)
+                        || (action == "Rename" && kind != Kind::File)
+                        || (kind == Kind::Bucket && action.ends_with("other pane"))
+                    {
+                        continue;
+                    }
                     let view = view.clone();
                     menu = menu.item(PopupMenuItem::new(action).on_click(move |_, w, cx| {
                         let _ = view.update(cx, |s, cx| match action {
                             "Open" => s.enter(side, index, w, cx),
+                            "Open in new tab" => {
+                                let pane = &s.panes[side];
+                                if let (Some(loc), Some(item)) =
+                                    (&pane.location, pane.rows.get(index))
+                                {
+                                    match loc.child(&item.name) {
+                                        Ok(child) => s.new_tab(side, Some(child), cx),
+                                        Err(e) => s.error(e, cx),
+                                    }
+                                }
+                            }
                             "Copy to other pane" => s.copy_selection(false, w, cx),
                             "Move to other pane" => s.copy_selection(true, w, cx),
                             "Rename" => s.rename(w, cx),
@@ -601,6 +635,12 @@ impl Workspace {
         } else {
             path = path.child(text("Choose a location"));
         }
+        path = path.child(tool(("new-tab", side), I::Plus, "Open a new tab").on_click(
+            cx.listener(move |s, _, w, cx| {
+                s.new_tab(side, s.panes[side].location.clone(), cx);
+                s.focus.focus(w, cx)
+            }),
+        ));
         let mut headings = h_flex()
             .h(px(32.))
             .flex_shrink_0()
@@ -711,7 +751,7 @@ impl Workspace {
                             .on_click(cx.listener(move |s, _, _, cx| s.reload(side, cx))),
                     );
             } else {
-                empty = empty.child(if pane.loading {
+                empty = empty.child(if pane.loading.is_some() {
                     "Loading…"
                 } else if !pane.filter.is_empty() {
                     "No matching items"
@@ -765,6 +805,9 @@ impl Workspace {
             .on_drop(
                 cx.listener(move |s, d: &ExternalPaths, _, cx| s.external(side, d.paths(), cx)),
             )
+            .when(self.panes.iter().any(|tabs| tabs.pages.len() > 1), |el| {
+                el.child(self.tab_bar(side, cx))
+            })
             .child(path)
             .when(!pane.filter.is_empty(), |el| {
                 el.child(

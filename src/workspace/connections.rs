@@ -318,15 +318,13 @@ impl Workspace {
         self.buckets.remove(id);
         let keep = |l: &Location| !matches!(l,Location::S3(r,..) if r.profile.id==id);
         self.recent.retain(keep);
-        for pane in &mut self.panes {
-            pane.connecting += 1;
-            pane.back.retain(keep);
-            if pane.location.as_ref().is_some_and(|l| !keep(l)) {
-                *pane = Pane {
-                    generation: pane.generation + 1,
-                    connecting: pane.connecting,
-                    ..Pane::default()
-                };
+        for tabs in &mut self.panes {
+            tabs.connecting += 1;
+            for pane in &mut tabs.pages {
+                pane.back.retain(keep);
+                if pane.location.as_ref().is_some_and(|l| !keep(l)) {
+                    *pane = Pane::default();
+                }
             }
         }
     }
