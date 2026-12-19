@@ -55,6 +55,10 @@ fn tool(id: impl Into<ElementId>, name: I, label: &'static str) -> Button {
 fn text(s: impl Into<SharedString>) -> Div {
     div().truncate().child(s.into())
 }
+fn quantity(n: u64, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
 fn bytes(n: u64) -> String {
     if n < 1000 {
         return format!("{n} B");
@@ -340,6 +344,7 @@ impl Workspace {
             .child(
                 h_flex()
                     .flex_1()
+                    .pr_2()
                     .gap(px(8.))
                     .child(
                         h_flex()

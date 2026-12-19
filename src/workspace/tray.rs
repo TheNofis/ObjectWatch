@@ -62,9 +62,11 @@ impl Tray {
         self.pause.set_enabled(count > 0);
         self.pause
             .set_text(if paused { "Resume all" } else { "Pause all" });
-        let _ = self.icon.set_tooltip(Some(format!(
-            "ObjectWatch · {count} transfers · {attention} need attention"
-        )));
+        let mut tooltip = format!("ObjectWatch · {}", quantity(count as u64, "transfer"));
+        if attention > 0 {
+            tooltip.push_str(&format!(" · Needs attention  {attention}"));
+        }
+        let _ = self.icon.set_tooltip(Some(tooltip));
     }
 }
 

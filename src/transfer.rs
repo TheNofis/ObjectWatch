@@ -590,8 +590,10 @@ impl Transfer {
                         .set_checksum_sha256(part.checksum_sha256)
                 };
                 completed = completed.parts(part.part_number(number as i32).build());
-                progress.bytes.fetch_add(len, Relaxed);
                 remaining -= len;
+                if copy.is_some() {
+                    progress.bytes.store(size - remaining, Relaxed);
+                }
             }
             progress.ready().await?;
             self.check_local_source().await?;
@@ -634,6 +636,7 @@ async fn read_part(
         let n = progress.read(input, &mut buf[offset..]).await?;
         ensure!(n != 0, "Source file became shorter during upload");
         offset += n;
+        progress.bytes.fetch_add(n as u64, Relaxed);
     }
     if last && input.stream.read(&mut [0]).await? != 0 {
         bail!("Source file grew during upload")
@@ -718,6 +721,13 @@ mod tests {
         let (result, cancelled) = tokio::join!(upload.run(&progress), async {
             for _ in 0..100 {
                 if !uploads().await?.uploads().is_empty() {
+                    while progress.bytes.load(Relaxed) == 0 {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        if uploads().await?.uploads().is_empty() {
+                            bail!("Upload finished without reporting progress")
+                        }
+                    }
+                    assert!(progress.bytes.load(Relaxed) < 8 * 1024 * 1024);
                     progress.cancelled.store(true, Relaxed);
                     return Ok(());
                 }
@@ -758,7 +768,9 @@ mod tests {
             fs::write(&path, &data)?;
             let item = local.list().await?.remove(0);
             let upload = Transfer::new(local.clone(), item, remote.clone());
-            upload.run(&Progress::default()).await?;
+            let progress = Progress::default();
+            upload.run(&progress).await?;
+            assert_eq!(progress.bytes.load(Relaxed), size as u64);
             assert!(
                 upload
                     .run(&Progress::default())

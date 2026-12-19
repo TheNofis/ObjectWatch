@@ -633,7 +633,7 @@ impl Workspace {
                         .on_click(cx.listener(move |s, _, _, cx| s.reload(side, cx))),
                 );
         } else {
-            path = path.child(text("Choose a location"));
+            path = path.child(text("Choose a location").flex_1());
         }
         path = path.child(tool(("new-tab", side), I::Plus, "Open a new tab").on_click(
             cx.listener(move |s, _, w, cx| {
@@ -765,7 +765,7 @@ impl Workspace {
         };
         let selected = pane.selected.len();
         let summary = if selected == 0 {
-            format!("{count} items")
+            quantity(count as u64, "item")
         } else {
             format!(
                 "{selected} selected  ·  {}",

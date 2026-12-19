@@ -173,7 +173,7 @@ impl Workspace {
         if let Some(tray) = &self.tray {
             tray.update(
                 active,
-                self.jobs.iter().filter(|j| j.active()).all(Job::paused),
+                active > 0 && self.jobs.iter().filter(|j| j.active()).all(Job::paused),
                 self.jobs
                     .iter()
                     .filter(|j| !j.active() && !j.done())
@@ -220,6 +220,7 @@ impl Workspace {
             cx.notify();
         };
         if move_source {
+            let count = quantity(count as u64, "item");
             let dest = self.panes[1 - self.active]
                 .location
                 .as_ref()
@@ -228,7 +229,7 @@ impl Workspace {
             Self::confirm(
                 "Move selected files?",
                 format!(
-                    "Move {count} items to {dest}? Each source file will be deleted after copying. Empty folders are removed when the whole move succeeds."
+                    "Move {count} to {dest}? Each source file will be deleted after copying. Empty folders are removed when the whole move succeeds."
                 ),
                 "Move",
                 true,
@@ -373,7 +374,8 @@ impl Workspace {
         let pct = if job.state == Status::Complete {
             100.
         } else {
-            done as f32 * 100. / size.max(1) as f32
+            // The final buffered part still needs a successful server response.
+            (done as f32 * 100. / size.max(1) as f32).min(99.)
         };
         let paused = job.paused();
         let status = match &job.state {
@@ -384,10 +386,11 @@ impl Workspace {
             _ if job.progress.cancelled.load(Relaxed) => "Cancelling",
             _ if paused => "Paused",
             Status::Queued => "Queued",
+            Status::Running if size > 0 && done >= size => "Finalizing",
             Status::Running => job.action(),
         };
         let alert = matches!(job.state, Status::Conflict | Status::Failed(_));
-        let eta = if speed == 0 {
+        let eta = if speed == 0 || done >= size {
             "—".into()
         } else {
             let secs = size.saturating_sub(done).div_ceil(speed);
@@ -635,7 +638,14 @@ impl Workspace {
                 el.child(text(format!("{paused_count} paused")))
             })
             .when(attention > 0, |el| {
-                el.child(text(format!("{attention} need attention")).text_color(rgb(WARN)))
+                el.child(
+                    text(if attention == 1 {
+                        "1 needs attention".into()
+                    } else {
+                        format!("{attention} need attention")
+                    })
+                    .text_color(rgb(WARN)),
+                )
             })
             .child(div().flex_1())
             .child(text(format!("Upload  {}/s", bytes(up))))

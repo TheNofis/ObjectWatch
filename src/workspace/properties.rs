@@ -278,11 +278,11 @@ impl Workspace {
                     let rows = usage
                         .into_iter()
                         .map(|(class, (n, size))| {
-                            format!("{class}     {n} objects     {}", bytes(size))
+                            format!("{class}     {}     {}", quantity(n, "object"), bytes(size))
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
-                    let title = format!("{count} current objects · {total} bytes");
+                    let title = format!("{} · {total} bytes", quantity(count, "current object"));
                     Self::read_only(title, uri, rows, w, cx)
                 },
                 w,
