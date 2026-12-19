@@ -66,6 +66,7 @@ pub struct Transfer {
     pub to: Location,
     pub name: String,
     pub replace: Option<Entry>,
+    pub version: Option<String>,
     pub move_source: bool,
     cleanup: Option<Arc<MoveCleanup>>,
 }
@@ -151,6 +152,7 @@ impl Transfer {
             name: item.name.clone(),
             item,
             replace: None,
+            version: None,
             move_source: false,
             cleanup: None,
         }
@@ -192,6 +194,7 @@ impl Transfer {
                     .get_object()
                     .bucket(bucket)
                     .key(format!("{prefix}{name}"))
+                    .set_version_id(self.version.clone())
                     .set_if_match(self.item.etag.clone())
                     .send()
                     .await?;
@@ -273,6 +276,10 @@ impl Transfer {
     pub async fn run(&self, progress: &Progress) -> Result<()> {
         validate_name(&self.item.name)?;
         validate_name(&self.name)?;
+        ensure!(
+            self.version.is_none() || (matches!(self.to, Location::Local(_)) && !self.move_source),
+            "A specific version can only be downloaded"
+        );
         ensure!(
             !self.to.is_root() && self.item.kind != Kind::Bucket,
             "Choose a destination folder"

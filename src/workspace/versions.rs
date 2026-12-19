@@ -122,6 +122,22 @@ impl Workspace {
                                     ),
                             );
                         if matches!(r.kind, RecordKind::Version(_)) {
+                            let download = weak.clone();
+                            let target = t.clone();
+                            let record = r.clone();
+                            row = row.child(
+                                tool(
+                                    ("download-version", i),
+                                    I::Download,
+                                    "Download this version",
+                                )
+                                .on_click(move |_, w, cx| {
+                                    w.close_dialog(cx);
+                                    let _ = download.update(cx, |s, cx| {
+                                        s.save_version(target.clone(), record.clone(), w, cx)
+                                    });
+                                }),
+                            );
                             let weak = weak.clone();
                             let mut object = t.clone();
                             object.key = r.key.clone();
@@ -208,6 +224,30 @@ impl Workspace {
             w,
             cx,
         )
+    }
+
+    fn save_version(&self, t: Target, r: Record, w: &mut Window, cx: &mut Context<Self>) {
+        let dir = match &self.panes[1 - self.active].location {
+            Some(Location::Local(p)) => p.clone(),
+            _ => dirs::download_dir()
+                .or_else(dirs::home_dir)
+                .unwrap_or_default(),
+        };
+        let name = r.key.rsplit('/').next().unwrap_or_default();
+        let path = dir.join(name);
+        Self::prompt(
+            format!("Download version · {}", r.modified),
+            "Save as",
+            &path.to_string_lossy(),
+            "Download",
+            w,
+            cx,
+            move |s, value, cx| {
+                let job = t.download_version(&r, std::path::Path::new(&value))?;
+                s.enqueue(vec![job], cx);
+                Ok(())
+            },
+        );
     }
 
     fn confirm_record(t: Target, r: Record, restore: bool, w: &mut Window, cx: &mut Context<Self>) {

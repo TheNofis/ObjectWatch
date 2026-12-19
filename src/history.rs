@@ -1,4 +1,8 @@
-use crate::{inspect::Target, storage::copy_source};
+use crate::{
+    inspect::Target,
+    storage::{Entry, Kind, Location, copy_source, validate_name},
+    transfer::Transfer,
+};
 use anyhow::{Context, Result, ensure};
 use aws_sdk_s3::types::{BucketVersioningStatus, VersioningConfiguration};
 
@@ -17,6 +21,7 @@ pub struct Record {
     pub id: String,
     pub modified: String,
     pub latest: bool,
+    pub etag: Option<String>,
     pub kind: RecordKind,
 }
 
@@ -68,6 +73,7 @@ impl Target {
                 records.push(Record {
                     key: key.into(),
                     id: v.version_id().context("Missing version ID")?.into(),
+                    etag: v.e_tag().map(str::to_owned),
                     latest: v.is_latest().unwrap_or_default(),
                     modified: v
                         .last_modified()
@@ -83,6 +89,7 @@ impl Target {
                 records.push(Record {
                     key: key.into(),
                     id: marker.version_id().context("Missing marker ID")?.into(),
+                    etag: None,
                     latest: marker.is_latest().unwrap_or_default(),
                     modified: marker
                         .last_modified()
@@ -130,6 +137,7 @@ impl Target {
                     .initiated()
                     .map(ToString::to_string)
                     .unwrap_or_default(),
+                etag: None,
                 latest: false,
                 kind: RecordKind::Upload,
             });
@@ -144,6 +152,34 @@ impl Target {
             None
         };
         Ok(Page { records, next })
+    }
+
+    pub fn download_version(&self, record: &Record, dest: &std::path::Path) -> Result<Transfer> {
+        let RecordKind::Version(size) = record.kind else {
+            anyhow::bail!("Choose an object version")
+        };
+        ensure!(dest.is_absolute(), "Enter an absolute file path");
+        let parent = dest.parent().context("Choose a destination folder")?;
+        let name = dest
+            .file_name()
+            .and_then(|v| v.to_str())
+            .context("Choose a destination filename")?;
+        validate_name(name)?;
+        let key = record.key.rsplit('/').next().unwrap_or_default();
+        validate_name(key)?;
+        let prefix = &record.key[..record.key.len() - key.len()];
+        let from = Location::S3(self.remote.clone(), self.bucket.clone(), prefix.into());
+        let item = Entry {
+            name: key.into(),
+            size,
+            kind: Kind::File,
+            etag: record.etag.clone(),
+            modified: None,
+        };
+        let mut job = Transfer::new(from, item, Location::Local(parent.into()));
+        job.version = Some(record.id.clone());
+        job.name = name.into();
+        Ok(job)
     }
 
     pub async fn restore_version(&self, record: &Record) -> Result<()> {
@@ -161,6 +197,7 @@ impl Target {
             .bucket(&self.bucket)
             .key(&record.key)
             .copy_source(copy_source(&self.bucket, &record.key, Some(&record.id)))
+            .set_copy_source_if_match(record.etag.clone())
             .send()
             .await?;
         Ok(())
@@ -178,8 +215,16 @@ impl Target {
                 .send()
                 .await?;
         } else {
-            client
-                .delete_object()
+            let mut request = client.delete_object();
+            if record.id == "null" && matches!(record.kind, RecordKind::Version(_)) {
+                request = request.if_match(
+                    record
+                        .etag
+                        .as_deref()
+                        .context("No ETag for unversioned object")?,
+                );
+            }
+            request
                 .bucket(&self.bucket)
                 .key(&record.key)
                 .version_id(&record.id)
@@ -247,6 +292,13 @@ mod tests {
             .iter()
             .find(|r| r.kind == RecordKind::Version(5))
             .unwrap();
+        let dir = tempfile::tempdir()?;
+        let dest = dir.path().join("previous.txt");
+        assert!(target.download_version(&page.records[0], &dest).is_err());
+        let download = target.download_version(old, &dest)?;
+        download.run(&Default::default()).await?;
+        assert_eq!(std::fs::read(&dest)?, b"first");
+        assert_eq!(target.versions(None).await?.records.len(), 3);
         target.restore_version(old).await?;
         let body = client
             .get_object()
