@@ -73,13 +73,23 @@ impl std::fmt::Display for Conflict {
 }
 impl std::error::Error for Conflict {}
 
-async fn is_dir(path: &Path) -> Result<()> {
-    let meta = tokio::fs::symlink_metadata(path).await?;
-    ensure!(
-        meta.is_dir(),
-        "{} is not a regular directory",
-        path.display()
-    );
+async fn ensure_directory(path: &Path) -> Result<()> {
+    let parents = path.ancestors().collect::<Vec<_>>();
+    for dir in parents.into_iter().rev() {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        if let Err(e) = tokio::fs::create_dir(dir).await
+            && e.kind() != ErrorKind::AlreadyExists
+        {
+            return Err(e.into());
+        }
+        ensure!(
+            tokio::fs::symlink_metadata(dir).await?.is_dir(),
+            "{} is not a regular directory",
+            dir.display()
+        );
+    }
     Ok(())
 }
 
@@ -135,18 +145,33 @@ impl Transfer {
         validate_name(&self.item.name)?;
         validate_name(&self.name)?;
         ensure!(
-            !self.to.is_root() && self.item.kind == Kind::File,
+            !self.to.is_root() && self.item.kind != Kind::Bucket,
             "Choose a destination folder"
         );
         ensure!(
-            self.from.bookmark() != self.to.bookmark() || self.item.name != self.name,
+            !self.from.same_folder(&self.to) || self.item.name != self.name,
             "Source and destination are identical"
         );
         progress.ready().await?;
+        if self.item.kind == Kind::Folder {
+            match &self.to {
+                Location::Local(p) => ensure_directory(&p.join(&self.name)).await?,
+                _ => self.to.create(&self.name).await?,
+            }
+            return Ok(());
+        }
         match &self.to {
             Location::Local(dir) => {
-                is_dir(dir).await?;
+                ensure_directory(dir).await?;
                 let dest = dir.join(&self.name);
+                if let Location::Local(src) = &self.from
+                    && let Ok(actual) = tokio::fs::canonicalize(&dest).await
+                {
+                    ensure!(
+                        tokio::fs::canonicalize(src.join(&self.item.name)).await? != actual,
+                        "Source and destination are identical"
+                    );
+                }
                 if dest.try_exists()? && !self.replace {
                     return Err(Conflict.into());
                 }
@@ -197,12 +222,41 @@ impl Transfer {
         }
         if self.move_source {
             progress.ready().await?;
+            if let Location::Local(dir) = &self.from {
+                let meta = tokio::fs::symlink_metadata(dir.join(&self.item.name)).await?;
+                ensure!(
+                    meta.is_file()
+                        && meta.len() == self.item.size
+                        && file_time(&meta) == self.item.modified,
+                    "Copied, but the original file changed. It was kept."
+                );
+            }
             self.from
                 .remove(&self.item)
                 .await
                 .context("Copied, but could not delete source")?;
         }
         Ok(())
+    }
+
+    pub async fn matches(&self, other: &Entry) -> Result<bool> {
+        if self.item.size != other.size {
+            return Ok(false);
+        }
+        let opposite = Self::new(self.to.clone(), other.clone(), self.from.clone());
+        let (mut left, mut right) = tokio::try_join!(self.input(), opposite.input())?;
+        let mut a = vec![0; 128 * 1024];
+        let mut b = vec![0; a.len()];
+        loop {
+            let n = left.stream.read(&mut a).await?;
+            if n == 0 {
+                return Ok(right.stream.read(&mut b[..1]).await? == 0);
+            }
+            right.stream.read_exact(&mut b[..n]).await?;
+            if a[..n] != b[..n] {
+                return Ok(false);
+            }
+        }
     }
 
     async fn upload(&self, mut input: Input, progress: &Progress) -> Result<()> {

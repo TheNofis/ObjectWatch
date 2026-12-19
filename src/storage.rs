@@ -93,6 +93,18 @@ pub fn file_time(meta: &std::fs::Metadata) -> Option<i64> {
 }
 
 impl Location {
+    pub fn same_folder(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Local(a), Self::Local(b)) => a == b,
+            (Self::S3(a, ba, pa), Self::S3(b, bb, pb)) => {
+                a.profile.endpoint.trim_end_matches('/') == b.profile.endpoint.trim_end_matches('/')
+                    && ba == bb
+                    && pa == pb
+            }
+            _ => false,
+        }
+    }
+
     pub fn describe(&self) -> String {
         match self {
             Self::Local(path) => path.display().to_string(),

@@ -1,45 +1,51 @@
+mod plan;
 mod profile;
 mod storage;
 mod transfer;
+mod workspace;
+
 use gpui::{prelude::*, *};
-use gpui_component::{Root, Theme, ThemeMode};
+use gpui_component::{Root, Theme, ThemeMode, TitleBar};
+use workspace::Workspace;
 
-struct Workspace;
-
-impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .bg(rgb(0x141619))
-            .text_color(rgb(0xf1eee8))
-            .child("ObjectWatch")
-    }
-}
-
-fn main() {
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let _guard = runtime.enter();
     gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
+        .with_assets(gpui_kit_assets::AllAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
             gpui_component::init(cx);
+            gpui_component::set_locale("en");
             Theme::change(ThemeMode::Dark, None, cx);
+            let colors = &mut Theme::global_mut(cx).colors;
+            colors.primary = rgb(workspace::AMBER).into();
+            colors.primary_hover = rgb(0xffcf79).into();
+            colors.primary_active = rgb(0xe4a139).into();
+            colors.primary_foreground = rgb(0x211708).into();
+            colors.ring = colors.primary;
+            colors.background = rgb(workspace::BG).into();
+            colors.foreground = rgb(workspace::INK).into();
+            colors.border = rgb(workspace::LINE).into();
             let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(860.), px(560.))),
+                    app_id: Some("ObjectWatch".into()),
                     titlebar: Some(TitlebarOptions {
                         title: Some("ObjectWatch".into()),
-                        ..Default::default()
+                        ..TitleBar::title_bar_options()
                     }),
-                    ..Default::default()
+                    ..TitleBar::window_options()
                 },
                 |window, cx| {
-                    let view = cx.new(|_| Workspace);
+                    let view = cx.new(|cx| Workspace::new(window, cx));
                     cx.new(|cx| Root::new(view, window, cx))
                 },
             )
             .detach_and_log_err(cx);
             cx.activate(true);
         });
+    Ok(())
 }

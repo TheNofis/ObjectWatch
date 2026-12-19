@@ -13,6 +13,7 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     pub bookmarks: Vec<Bookmark>,
     pub show_hidden: bool,
+    pub speed_limit: u64,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

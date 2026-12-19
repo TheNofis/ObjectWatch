@@ -1,0 +1,136 @@
+use crate::{
+    storage::{Entry, Kind, Location, validate_name},
+    transfer::Transfer,
+};
+use anyhow::{Result, ensure};
+use std::collections::HashMap;
+
+fn overlaps(from: &Location, to: &Location) -> bool {
+    match (from, to) {
+        (Location::Local(src), Location::Local(dest)) => dest.starts_with(src),
+        (Location::S3(a, ba, pa), Location::S3(b, bb, pb)) => {
+            a.profile.endpoint.trim_end_matches('/') == b.profile.endpoint.trim_end_matches('/')
+                && ba == bb
+                && pb.starts_with(pa)
+        }
+        _ => false,
+    }
+}
+
+pub async fn plan(
+    from: Location,
+    to: Location,
+    selection: Option<Vec<Entry>>,
+    move_source: bool,
+    show_hidden: bool,
+) -> Result<Vec<Transfer>> {
+    ensure!(
+        !from.is_root() && !to.is_root(),
+        "Open a folder or bucket in each pane"
+    );
+    ensure!(!from.same_folder(&to), "Choose a different destination");
+    let sync = selection.is_none();
+    if sync {
+        ensure!(
+            !overlaps(&from, &to) && !overlaps(&to, &from),
+            "Choose two separate folders"
+        );
+    }
+    let mut files = vec![];
+    let mut dirs = vec![(from, to, selection, true, None)];
+    while let Some((from, to, selection, exists, folder)) = dirs.pop() {
+        let items = match selection {
+            Some(items) => items,
+            None => {
+                let mut items = from.list().await?;
+                if !show_hidden && matches!(from, Location::Local(_)) {
+                    items.retain(|i| !i.name.starts_with('.'))
+                }
+                items
+            }
+        };
+        let mut dest = HashMap::new();
+        if sync && exists {
+            for entry in to.list().await? {
+                dest.insert((entry.name.clone(), entry.kind == Kind::File), entry);
+            }
+        }
+        if items.is_empty()
+            && (!sync || !exists)
+            && let Some(task) = folder
+        {
+            files.push(task)
+        }
+        for item in items {
+            validate_name(&item.name)?;
+            ensure!(
+                item.kind != Kind::Bucket,
+                "Open the bucket before transferring files"
+            );
+            let mut task = Transfer::new(from.clone(), item, to.clone());
+            let name = &task.item.name;
+            if task.item.kind == Kind::Folder {
+                let src = from.child(name)?;
+                let dst = to.child(name)?;
+                ensure!(!overlaps(&src, &dst), "Cannot copy a folder into itself");
+                let exists = dest.contains_key(&(name.clone(), false));
+                dirs.push((src, dst, None, exists, Some(task)));
+            } else {
+                if let Some(other) = dest.get(&(name.clone(), true)) {
+                    if task.matches(other).await? {
+                        continue;
+                    }
+                    task.replace = true;
+                }
+                task.move_source = move_source;
+                files.push(task);
+            }
+        }
+    }
+    Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    #[tokio::test]
+    async fn preview_is_read_only_and_compares_content() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let a = dir.path().join("src");
+        let b = dir.path().join("dst");
+        fs::create_dir_all(a.join("new/empty"))?;
+        fs::create_dir_all(&b)?;
+        fs::write(a.join("same"), b"same")?;
+        fs::write(a.join("diff"), b"1234")?;
+        fs::write(a.join("new/file"), b"hello")?;
+        fs::write(a.join(".private"), b"secret")?;
+        fs::write(b.join("same"), b"same")?;
+        fs::write(b.join("diff"), b"4321")?;
+        fs::write(b.join("extra"), b"keep")?;
+        let source = Location::Local(a);
+        let dest = Location::Local(b.clone());
+        let changes = plan(source.clone(), dest.clone(), None, false, false).await?;
+        assert_eq!(changes.len(), 3);
+        assert!(changes.iter().any(|t| t.name == "diff" && t.replace));
+        assert_eq!(fs::read(b.join("diff"))?, b"4321");
+        assert!(!b.join("new").exists());
+        for task in changes {
+            task.run(&Default::default()).await?;
+        }
+        assert!(b.join("new/empty").is_dir());
+        assert_eq!(fs::read(b.join("extra"))?, b"keep");
+        assert!(!b.join(".private").exists());
+        assert!(
+            plan(source.clone(), dest, None, false, false)
+                .await?
+                .is_empty()
+        );
+        assert!(
+            plan(source.clone(), source.child("new")?, None, false, false)
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+}

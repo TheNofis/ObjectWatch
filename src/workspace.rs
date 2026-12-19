@@ -1,0 +1,439 @@
+use gpui_kit_assets::IconName as I;
+mod browser;
+mod dialogs;
+mod queue;
+
+use super::{
+    profile::{Bookmark, Keys, Profile, Settings},
+    storage::{Entry, Kind, Location, Remote, validate_name},
+    transfer::{Conflict, Progress, Transfer},
+};
+use anyhow::{Context as _, Result, ensure};
+use gpui::{prelude::*, *};
+use gpui_component::{
+    Disableable, Icon, Sizable, TitleBar, WindowExt,
+    button::{Button, ButtonVariants},
+    h_flex, v_flex,
+};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+    sync::{Arc, atomic::Ordering::Relaxed},
+    time::{Duration, Instant},
+};
+
+pub const BG: u32 = 0x141619;
+pub const INK: u32 = 0xf1eee8;
+pub const LINE: u32 = 0x33363a;
+pub const AMBER: u32 = 0xffbf52;
+const SUB: u32 = 0xb6bcc5;
+const MUTED: u32 = 0xa9afb9;
+const WARN: u32 = 0xff9d87;
+const BAR: u32 = 0x1e2024;
+const HOVER: u32 = 0x292c31;
+const PANEL: u32 = 0x1b1d21;
+
+fn icon(name: I) -> Icon {
+    Icon::new(name).size(px(17.))
+}
+fn tool(id: impl Into<ElementId>, name: I, label: &'static str) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .icon(icon(name))
+        .accessibility_label(label)
+        .tooltip(label)
+}
+fn text(s: impl Into<SharedString>) -> Div {
+    div().truncate().child(s.into())
+}
+fn bytes(n: u64) -> String {
+    if n < 1000 {
+        return format!("{n} B");
+    }
+    let mut size = n as f64;
+    let mut unit = "B";
+    for next in ["KB", "MB", "GB", "TB", "PB"] {
+        if size < 1000. {
+            break;
+        }
+        size /= 1000.;
+        unit = next;
+    }
+    let digits = if size >= 100. {
+        0
+    } else if size >= 10. {
+        1
+    } else {
+        2
+    };
+    let label = format!("{size:.digits$}");
+    let label = if digits == 0 {
+        label.as_str()
+    } else {
+        label.trim_end_matches('0').trim_end_matches('.')
+    };
+    format!("{label} {unit}")
+}
+
+#[derive(Default)]
+struct Pane {
+    location: Option<Location>,
+    back: Vec<Location>,
+    rows: Vec<Entry>,
+    selected: BTreeSet<usize>,
+    anchor: Option<usize>,
+    sort: usize,
+    descending: bool,
+    filter: String,
+    scroll: UniformListScrollHandle,
+    loading: bool,
+    generation: u64,
+    error: Option<String>,
+}
+
+impl Pane {
+    fn selection(&self) -> Vec<Entry> {
+        self.selected
+            .iter()
+            .filter_map(|&i| self.rows.get(i).cloned())
+            .collect()
+    }
+    fn sort(&mut self) {
+        self.selected.clear();
+        self.anchor = None;
+        self.rows.sort_by(|a, b| {
+            let order = match self.sort {
+                1 => a.size.cmp(&b.size),
+                2 => a.modified.cmp(&b.modified),
+                _ => a.name.cmp(&b.name),
+            };
+            a.kind.cmp(&b.kind).then(if self.descending {
+                order.reverse()
+            } else {
+                order
+            })
+        });
+    }
+}
+
+pub struct Workspace {
+    panes: [Pane; 2],
+    active: usize,
+    focus: FocusHandle,
+    settings: Settings,
+    settings_error: Option<String>,
+    remotes: HashMap<String, Arc<Remote>>,
+    buckets: HashMap<String, Vec<String>>,
+    recent: Vec<Location>,
+    notice: Option<(String, bool)>,
+    jobs: Vec<queue::Job>,
+    history: bool,
+    collapsed: bool,
+    sidebar: bool,
+    limit: u64,
+}
+
+impl Workspace {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let (settings, settings_error) = match Settings::load() {
+            Ok(settings) => (settings, None),
+            Err(err) => (Settings::default(), Some(format!("{err:#}"))),
+        };
+        let limit = settings.speed_limit;
+        let mut view = Self {
+            panes: Default::default(),
+            active: 0,
+            focus,
+            settings,
+            settings_error,
+            remotes: HashMap::new(),
+            buckets: HashMap::new(),
+            recent: vec![],
+            notice: None,
+            jobs: vec![],
+            history: false,
+            collapsed: false,
+            sidebar: true,
+            limit,
+        };
+        if let Some(home) = dirs::home_dir() {
+            view.navigate(0, Location::Local(home), cx);
+        }
+        view
+    }
+
+    fn task<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = Result<T>> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<T>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let task = tokio::spawn(future);
+        cx.spawn(async move |this, cx| {
+            let result = task.await.unwrap_or_else(|e| Err(e.into()));
+            let _ = this.update(cx, |this, cx| {
+                done(this, result, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn error(&mut self, e: impl std::fmt::Display, cx: &mut Context<Self>) {
+        self.notice = Some((format!("{e:#}"), true));
+        cx.notify();
+    }
+
+    fn save(&mut self, next: Settings, cx: &mut Context<Self>) -> bool {
+        if let Some(err) = self.settings_error.clone() {
+            self.error(err, cx);
+            return false;
+        }
+        match next.save() {
+            Ok(()) => {
+                self.settings = next;
+                cx.notify();
+                true
+            }
+            Err(err) => {
+                self.error(err, cx);
+                false
+            }
+        }
+    }
+
+    fn navigate(&mut self, side: usize, location: Location, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[side];
+        if let Some(prev) = pane.location.take()
+            && prev.bookmark() != location.bookmark()
+        {
+            pane.back.push(prev);
+        }
+        self.recent.retain(|v| v.bookmark() != location.bookmark());
+        self.recent.insert(0, location.clone());
+        self.recent.truncate(12);
+        pane.location = Some(location);
+        pane.filter.clear();
+        pane.scroll = UniformListScrollHandle::new();
+        self.active = side;
+        self.reload(side, cx);
+    }
+
+    fn reload(&mut self, side: usize, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[side];
+        let Some(location) = pane.location.clone() else {
+            return;
+        };
+        pane.generation += 1;
+        let generation = pane.generation;
+        pane.loading = true;
+        pane.rows.clear();
+        pane.selected.clear();
+        pane.anchor = None;
+        pane.error = None;
+        let show_hidden = self.settings.show_hidden;
+        let filter = pane.filter.to_lowercase();
+        let root = location.is_root().then(|| location.clone());
+        self.task(
+            async move {
+                let mut rows = location.list().await?;
+                if !show_hidden && matches!(location, Location::Local(_)) {
+                    rows.retain(|e| !e.name.starts_with('.'));
+                }
+                Ok(rows)
+            },
+            move |this, result, _| {
+                let pane = &mut this.panes[side];
+                if generation != pane.generation {
+                    return;
+                }
+                pane.loading = false;
+                match result {
+                    Ok(mut rows) => {
+                        if let Some(Location::S3(r, ..)) = root {
+                            this.buckets.insert(
+                                r.profile.id.clone(),
+                                rows.iter().map(|e| e.name.clone()).collect(),
+                            );
+                        }
+                        if !filter.is_empty() {
+                            rows.retain(|e| e.name.to_lowercase().contains(&filter));
+                        }
+                        pane.rows = rows;
+                        pane.sort();
+                    }
+                    Err(e) => pane.error = Some(format!("{e:#}")),
+                }
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
+    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        for side in 0..2 {
+            self.reload(side, cx)
+        }
+    }
+
+    fn toolbar(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+        let source = &self.panes[self.active];
+        let dest = &self.panes[1 - self.active];
+        let label = match (&source.location, &dest.location) {
+            (Some(Location::Local(_)), Some(Location::S3(..))) => "Upload",
+            (Some(Location::S3(..)), Some(Location::Local(_))) => "Download",
+            _ => "Copy",
+        };
+        let can_copy = !source.selected.is_empty()
+            && source.location.as_ref().is_some_and(|l| !l.is_root())
+            && dest.location.as_ref().is_some_and(|l| !l.is_root());
+        let share = matches!(source.location, Some(Location::S3(..)))
+            && source.selected.len() == 1
+            && source.rows[*source.selected.first().unwrap()].kind == Kind::File;
+        TitleBar::new()
+            .h(px(54.))
+            .bg(rgb(BAR))
+            .border_b_1()
+            .border_color(rgb(LINE))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .gap(px(8.))
+                    .child(
+                        h_flex()
+                            .w(px(if compact { 160. } else { 206. }))
+                            .gap_2()
+                            .child(
+                                tool("sidebar", I::Package, "Toggle sidebar")
+                                    .text_color(rgb(AMBER))
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.sidebar = !s.sidebar;
+                                        cx.notify()
+                                    })),
+                            )
+                            .child(
+                                text("ObjectWatch")
+                                    .text_size(px(17.))
+                                    .font_weight(FontWeight::BOLD),
+                            ),
+                    )
+                    .child(
+                        Button::new("copy")
+                            .primary()
+                            .small()
+                            .icon(if self.active == 0 {
+                                I::ArrowRight
+                            } else {
+                                I::ArrowLeft
+                            })
+                            .label(label)
+                            .disabled(!can_copy)
+                            .tooltip(
+                                dest.location
+                                    .as_ref()
+                                    .map(Location::describe)
+                                    .unwrap_or_else(|| "Open a destination first".into()),
+                            )
+                            .on_click(cx.listener(|s, _, w, cx| s.copy_selection(false, w, cx))),
+                    )
+                    .child(
+                        Button::new("new")
+                            .ghost()
+                            .small()
+                            .icon(I::FolderPlus)
+                            .label(if source.location.as_ref().is_some_and(Location::is_root) {
+                                "New bucket"
+                            } else {
+                                "New folder"
+                            })
+                            .disabled(source.location.is_none())
+                            .on_click(cx.listener(|s, _, w, cx| s.create(w, cx))),
+                    )
+                    .child(
+                        Button::new("share")
+                            .ghost()
+                            .small()
+                            .icon(I::Link)
+                            .label("Share link")
+                            .disabled(!share)
+                            .on_click(cx.listener(|s, _, w, cx| s.share(w, cx))),
+                    )
+                    .child(
+                        Button::new("sync")
+                            .ghost()
+                            .small()
+                            .icon(I::RefreshCw)
+                            .label("Sync folders")
+                            .on_click(cx.listener(|s, _, w, cx| s.sync(w, cx))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        tool("actions", I::Ellipsis, "More actions")
+                            .on_click(cx.listener(|s, _, w, cx| s.actions(w, cx))),
+                    ),
+            )
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = window.viewport_size().width < px(1150.);
+        let short = window.viewport_size().height < px(730.);
+        v_flex()
+            .size_full()
+            .track_focus(&self.focus)
+            .bg(rgb(BG))
+            .text_color(rgb(INK))
+            .text_size(px(14.))
+            .on_key_down(cx.listener(Self::key))
+            .child(self.toolbar(compact, cx))
+            .when_some(
+                self.settings_error
+                    .clone()
+                    .map(|e| (e, true))
+                    .or(self.notice.clone()),
+                |el, (msg, error)| {
+                    el.child(
+                        h_flex()
+                            .px_4()
+                            .gap_3()
+                            .py_1()
+                            .bg(rgb(if error { 0x382625 } else { 0x26332c }))
+                            .text_color(rgb(if error { WARN } else { 0x9fe0c0 }))
+                            .child(icon(if error { I::TriangleAlert } else { I::Check }))
+                            .child(div().flex_1().text_size(px(13.)).child(msg))
+                            .child(tool("dismiss", I::X, "Dismiss").on_click(cx.listener(
+                                |s, _, _, cx| {
+                                    s.notice = None;
+                                    cx.notify()
+                                },
+                            ))),
+                    )
+                },
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .when(self.sidebar, |el| el.child(self.sidebar(compact, cx)))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .items_stretch()
+                                    .child(self.pane(0, compact, cx))
+                                    .child(self.pane(1, compact, cx)),
+                            )
+                            .child(self.queue(compact, short, cx)),
+                    ),
+            )
+    }
+}
