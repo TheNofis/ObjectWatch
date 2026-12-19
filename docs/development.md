@@ -4,7 +4,7 @@
 
 Run Cargo from the repository root. [rust-toolchain.toml](../rust-toolchain.toml) selects the Rust version when using rustup. Keep [Cargo.lock](../Cargo.lock) in sync with dependency changes.
 
-- **Linux** uses the X11 and Wayland backends. Have a C/C++ toolchain, CMake, pkg-config, XCB, xkbcommon and xkbcommon-x11 development files available. Use a graphical session with a working graphics driver, session D-Bus and a desktop portal for the folder chooser. A Secret Service provider is needed to remember keys. Tray controls depend on StatusNotifier support.
+- **Linux** uses the X11 and Wayland backends. Have a C/C++ toolchain, CMake, pkg-config, Fontconfig, XCB, xkbcommon and xkbcommon-x11 development files available. Use a graphical session with a working graphics driver, session D-Bus and a desktop portal for the folder chooser. A Secret Service provider is needed to remember keys. Tray controls depend on StatusNotifier support.
 - **macOS** targets native GPUI with Xcode and Metal build tools.
 - **Windows** targets native GPUI. For a native build, use the Rust MSVC toolchain with the Visual Studio C++ build tools and Windows SDK.
 

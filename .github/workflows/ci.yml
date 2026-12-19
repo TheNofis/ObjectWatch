@@ -34,7 +34,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libwayland-dev libssl-dev
+          sudo apt-get install -y libfontconfig1-dev libxcb1-dev libxkbcommon-x11-dev libwayland-dev libssl-dev
       - if: runner.os == 'macOS'
         run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Install pinned Rust toolchain
