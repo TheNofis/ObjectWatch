@@ -27,7 +27,9 @@ Choose **Add connection** or **+** beside **Connections**. Select a protocol, gi
 
 For SFTP, ObjectWatch checks a previously approved [SSH host key](https://www.rfc-editor.org/rfc/rfc4251.html#section-4.1) or looks for a match in `~/.ssh/known_hosts`. When **Verify SSH host key** appears, compare the full SHA-256 fingerprint with a trusted source before choosing **Trust & connect**. A changed key blocks sign-in. Verify any key rotation with the administrator before creating a new profile.
 
-Choose **Connect** to check access to the starting folder and save the profile. Passwords and passphrases can go in the system keychain. Clear the checkbox to keep them in memory for the session. The settings file contains the host, port, username, folder, key file path and any approved fingerprint. The private key stays in the file you chose.
+Choose **Connect** to check access to the starting folder and save the profile. FTP, FTPS and SFTP have separate password fields. Changing the host, port, username, protocol or private key path requires a fresh password or passphrase if you were using a saved one.
+
+Passwords and passphrases can go in the system keychain. Clear the checkbox to keep them in memory for the session. The settings file contains the host, port, username, folder, key file path and any approved fingerprint. The private key stays in the file you chose.
 
 ## Connect to S3
 
@@ -42,7 +44,7 @@ Choose **Connect** to check access to the starting folder and save the profile. 
 | Named AWS profile | Enter the profile name from your shared AWS configuration or credentials file. For IAM roles or IAM Identity Center (SSO), set up the profile externally and sign in before connecting. Renew expired sessions outside ObjectWatch. |
 | Access keys | Enter the access key ID, secret and optional session token. Save them in the system keychain or clear that checkbox to use the keys for this session only. |
 
-Use an endpoint you trust with the selected account. ObjectWatch can use default credentials for a custom endpoint too. Connection names, endpoints, AWS profile names, bookmarks, saved sync pairs and preferences live in `objectwatch/settings.json` under the platform configuration directory. Access keys, secrets and tokens are kept out of this file. If the keychain is unavailable, choose session-only keys.
+Use an endpoint you trust with the selected account. ObjectWatch can use default credentials for a custom endpoint too. Connection names, endpoints, AWS profile names, bookmarks, saved sync pairs and preferences live in `objectwatch/settings.json` under the platform configuration directory. Access keys, secrets and tokens are kept out of this file. If the keychain is unavailable, choose session-only keys. If another instance changes the settings, restart ObjectWatch to load them before saving again.
 
 ## Work with files
 
@@ -52,7 +54,7 @@ The left pane starts in your home folder. The first connection opens on the righ
 - **Resolve a conflict.** In **Transfers**, choose **Resolve** and then **Skip**, **Keep both** with a new name, or **Replace**. Failed jobs have details and a retry action.
 - **Share.** Select one S3 object and choose **Share link**. Set a download lifetime from 1 minute to 7 days, or copy an unsigned URL for someone who already has access. Treat a [presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) as a secret. It can expire sooner if the signing credentials expire.
 - **Sync.** Choose **Sync folders**, check the direction and use **Reverse** if needed. Comparison reads both trees, ignores view filters and follows the hidden-local-files setting. It can read the entire contents of equal-size objects and incur download costs. New files are selected by default. Review replacements individually. Files found only at the destination stay there. Saved pairs run manually from **Sync jobs**.
-- **Manage transfers.** Up to three jobs run at once. Set a per-transfer speed limit in **Settings**. Pause, resume or cancel jobs from the queue. Closing the window during active transfers minimizes it. Use the tray or menu bar to show the window, pause all jobs or quit. Queue state and history last for the current process.
+- **Manage transfers.** Up to three jobs run at once. Jobs that would write the same file or overwrite another job’s input wait for each other. Set a per-transfer speed limit in **Settings**. Pause, resume or cancel jobs from the queue. Closing the window during active transfers minimizes it. Finish any pending changes or stop a deletion before quitting. Use the tray or menu bar to show the window, pause all jobs or quit. Queue state and history last for the current process.
 
 ## Inspect storage
 
@@ -67,7 +69,9 @@ Press **F3** on a selection or use **Properties**. The information button in an 
 
 Creating a new lifecycle rule supports expiration or cleanup of incomplete multipart uploads. Review the prefix and age carefully. [Expiration rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html) can apply to existing objects. Provider capabilities and account permissions vary.
 
-**Deletion and moves.** Local deletes bypass the trash. File server deletes are permanent. Local folders, file server folders and S3 buckets must be empty to delete them. Deleting an S3 folder includes nested objects, even ones hidden by a filter. A move deletes each source file after its copy succeeds. A cancelled move can leave files in both locations. S3 renames also use copy and delete.
+**Deletion and moves.** Local deletes bypass the trash. File server deletes are permanent. Local folders, file server folders and S3 buckets must be empty to delete them. Deleting an S3 folder includes nested objects, even ones hidden by a filter. A move checks the published destination before deleting each source file. S3 renames also use copy and delete.
+
+**Incomplete moves.** Cancellation, a changed destination or a failed deletion can leave files in both locations. Open **Details**, refresh both folders and verify the copies before deleting anything. **Dismiss** only moves the report to **History**. A move that reached this stage cannot be retried from the queue.
 
 ## Keyboard
 
@@ -90,4 +94,4 @@ Use Command in place of Ctrl on macOS, except for Ctrl+Tab.
 
 The interface is English and dark. It uses a filesystem view of S3 keys. Folder markers, names invalid on the local OS, symbolic links and special files have [specific limits](docs/development.md#transfer-behavior). ObjectWatch covers common object and bucket operations. Advanced AWS administration such as replication, access points and Object Lock configuration is outside this version.
 
-See [build and test instructions](docs/development.md) and [design studies](docs/design/README.md). An open-source license has not yet been selected.
+See the [architecture review](docs/architecture.md), [build and test instructions](docs/development.md) and [design studies](docs/design/README.md). An open-source license has not yet been selected.

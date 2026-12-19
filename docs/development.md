@@ -26,8 +26,12 @@ The [desktop entry](https://specifications.freedesktop.org/desktop-entry/latest/
 
 ## Checks
 
+The default `desktop` feature builds GPUI and the tray. The [core library](../src/lib.rs) can run its tests on a machine without a display or GPUI build dependencies. It still needs the native toolchain for the storage clients. The [architecture review](architecture.md) describes the boundaries and the failure cases these tests cover. Its [connection methods table](architecture.md#connection-methods) links each form to the corresponding protocol implementation and file operations.
+
 ```sh
 cargo fmt --check
+cargo clippy --locked --no-default-features --lib --tests -- -D warnings
+cargo test --locked --no-default-features --lib
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
@@ -58,7 +62,7 @@ python3 -m venv "$venv"
 "$venv/bin/moto_server" -H 127.0.0.1 -p 19856
 ```
 
-For Moto alone, run `cargo test --locked -- --include-ignored --skip files::tests` from the repository.
+For Moto alone, run `cargo test --locked -- --include-ignored --skip storage::files::tests` from the repository.
 
 ### MinIO
 
@@ -69,21 +73,27 @@ MINIO_ROOT_USER=objectwatch MINIO_ROOT_PASSWORD=objectwatch-test-secret \
   MINIO_BROWSER=off minio server --address 127.0.0.1:19857 "$(mktemp -d)"
 ```
 
-For MinIO alone, run `OBJECTWATCH_TEST_MINIO=1 cargo test --locked -- --ignored --skip files::tests` in the repository. Stop the fixture with Ctrl+C after testing.
+For MinIO alone, run `OBJECTWATCH_TEST_MINIO=1 cargo test --locked -- --ignored --skip storage::files::tests` in the repository. Stop the fixture with Ctrl+C after testing.
 
 To try the client against this server, use the same test keys and `http://127.0.0.1:19857`, select path-style URLs, set region `us-east-1` and turn off keychain storage. Leave **Starting bucket** blank to create a bucket with **New bucket**.
 
 ## Transfer behavior
 
+- A move rechecks each published file before deleting the source. It checks the destination size and the saved file metadata or S3 write ETag. On Unix, local checks include the device and inode. On Linux, moves also sync the destination directory after publishing a file. A failure at this stage needs manual review in **Details**. An interrupted or uncertain write can still require inspecting both locations.
 - Local downloads use a temporary file in the destination directory. The completed file is published after checking the byte count and flushing to disk. New destinations use a no-clobber operation. An approved replacement checks the destination again before committing.
 - File server uploads use a temporary `ow-*.part` file. ObjectWatch checks the transfer result, file size and destination before renaming. An interrupted process or a lost connection can leave the temporary file on the server. SFTP replacements require the server's POSIX rename extension. Choose **Keep both** if replacement is unavailable.
 - FTP and FTPS use passive binary transfers. The client prefers [MLST and MLSD](https://www.rfc-editor.org/rfc/rfc3659.html#section-7) and can parse common Unix and DOS listings from older servers. File server change detection uses size and available modification times. Same-size changes within a timestamp interval can go undetected. Another writer can also change the destination between the check and the final rename. Avoid simultaneous edits when moving files.
 - The S3 data path uses [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) and source ETags. An incompatible provider can reject an operation. Bucket settings use a separate read before a change, so concurrent administrators can still race.
+- S3 requests have a 30 second attempt timeout and a 90 second operation timeout. Uploads of files or parts, copy requests and multipart completion use 15 and 30 minutes respectively per request. A [streaming download body](https://docs.aws.amazon.com/sdk-for-rust/latest/dg/timeouts.html) has separate stalled stream protection. These limits apply to individual requests within a job.
 - Within one S3 connection the client uses [server-side copy](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html) up to 5,000,000,000 bytes and multipart copy above that. Cross-connection transfers stream data through the client. Streamed S3 uploads above 8 MiB use multipart upload. The client buffers one part at a time per transfer and limits streamed parts to 512 MiB each.
 - The speed limit applies to client reads. An in-flight request may finish before a pause or cancellation takes effect. Server-side copies run at the provider's speed. An interrupted process or a failed abort may leave parts on the server. Inspect **Multipart uploads** in the bucket controls.
 - Paths use slash-separated folder semantics. Empty S3 folders use zero-byte markers. An object ending in a slash is treated as a folder marker. Nonempty markers are preserved during folder cleanup. Avoid keys with empty, dot, dot-dot or backslash components. Names must work on the local filesystem for downloads. Local symbolic links, special files and non-UTF-8 filenames are skipped in directory listings.
 - Sync compares file bytes. Changes to ownership, filesystem attributes, S3 tags and ACLs alone do not trigger a transfer. Copies and restores can inherit the destination's default permissions, encryption and storage class. Verify these settings before moving data between providers.
 
+## Settings and recovery
+
+ObjectWatch takes an exclusive lock on `settings.lock` next to `settings.json` for each save. The lock file can remain on disk between runs. Leave it in place. If another instance saved changes, restart to load them. If parsing fails, back up and repair the JSON before restarting. A failed save keeps the previous credentials in use. If keychain cleanup itself fails, check the system keychain for a leftover ObjectWatch entry.
+
 ## Verification scope
 
-Linux tests covered the unit suite, Moto, a standalone MinIO server and interactive GPUI sessions under X11 and Wayland. The new file server workflows were exercised under X11 with loopback servers and an isolated GNOME keyring. The Windows GNU and Apple Silicon targets were type-checked from Linux. The macOS check used runtime shaders with GPUI's Metal source assembled separately. Neither cross-check built or launched a native desktop release. Local STS and IAM Identity Center fixtures verified role assumption and an existing SSO token cache. Live AWS accounts and interactive SSO were not exercised.
+Linux tests covered the unit suite, Moto, a standalone MinIO server and interactive GPUI sessions under X11 and nested Wayland. Both sessions exercised file server sign-in with loopback servers. Keychain checks used an isolated GNOME keyring. The Windows GNU and Apple Silicon targets were type-checked from Linux. The macOS check used runtime shaders with GPUI's Metal source assembled separately. Neither cross-check built or launched a native desktop release. Local STS and IAM Identity Center fixtures verified role assumption and an existing SSO token cache. Live AWS accounts and interactive SSO were not exercised.
