@@ -1,9 +1,17 @@
 use super::*;
+use crate::{
+    plan::plan,
+    storage::Location,
+    transfer::{Cancelled, Conflict, Progress, Transfer},
+};
+use std::{fs, path::PathBuf, sync::atomic::Ordering::Relaxed};
+
 #[test]
 fn listing_preserves_names_and_rejects_traversal() -> Result<()> {
     let rows = ftp_entries(
         vec![
             "type=cdir; .".into(),
+            "type=OS.unix=slink:/other; link".into(),
             "type=dir;modify=20260201081500; docs".into(),
             "type=file;size=41;modify=20260201081501; a b; 雪.txt".into(),
         ],
@@ -22,12 +30,6 @@ fn listing_preserves_names_and_rejects_traversal() -> Result<()> {
     assert_eq!(rows[0].name, "hello world");
     Ok(())
 }
-use crate::{
-    plan::plan,
-    storage::Location,
-    transfer::{Cancelled, Conflict, Progress, Transfer},
-};
-use std::{fs, path::PathBuf, sync::atomic::Ordering::Relaxed};
 
 fn fixture() -> Result<PathBuf> {
     Ok(std::env::var_os("OBJECTWATCH_FILE_FIXTURE")
@@ -266,6 +268,49 @@ async fn bridge_s3_multipart() -> Result<()> {
     assert!(sftp.remove_empty().await?);
     if let Location::S3(r, ..) = root {
         r.client.delete_bucket().bucket(bucket).send().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires tests/file_servers.py"]
+async fn ftps_rejects_an_unrelated_certificate_name() -> Result<()> {
+    for protocol in [Protocol::Ftps, Protocol::ImplicitFtps] {
+        let mut p = profile(protocol)?;
+        // The fixture certificate only covers the numeric loopback address.
+        p.endpoint = "localhost".into();
+        let err = connect(p)
+            .await
+            .err()
+            .context("FTPS accepted the wrong hostname")?;
+        assert!(format!("{err:#}").contains("certificate"), "{err:#}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires tests/file_servers.py"]
+async fn publishing_checks_for_newer_files_after_upload() -> Result<()> {
+    for protocol in [Protocol::Ftp, Protocol::Sftp] {
+        let loc = folder(protocol).await?;
+        let Location::Files(server, dir) = &loc else {
+            unreachable!()
+        };
+        for (name, data) in [("partial", "sent"), ("target", "newer")] {
+            let mut file = server.open(dir, name, true).await?;
+            file.write_all(data.as_bytes()).await?;
+            file.finish().await?;
+        }
+        let err = server
+            .publish(dir, "partial", "target", 4, None)
+            .await
+            .unwrap_err();
+        assert!(err.is::<Conflict>(), "{err:#}");
+        server.discard(dir, "partial").await?;
+        let item = loc.list().await?.remove(0);
+        assert_eq!(loc.preview(&item).await?, "newer");
+        loc.remove(&item).await?;
+        assert!(loc.remove_empty().await?);
     }
     Ok(())
 }

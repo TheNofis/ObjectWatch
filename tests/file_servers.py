@@ -19,6 +19,13 @@ PASSWORD = "fixture-only"
 
 
 class ImplicitTLS(TLS_FTPHandler):
+    # Exercise the legacy LIST fallback on one of the four listeners.
+    def ftp_MLST(self, path):
+        self.respond("502 MLST unavailable")
+
+    def ftp_MLSD(self, path):
+        self.respond("502 MLSD unavailable")
+
     def handle(self):
         self.secure_connection(self.ssl_context)
 

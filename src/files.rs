@@ -248,6 +248,27 @@ fn ssh_entry(name: String, meta: Metadata) -> Result<Entry> {
     file_entry(name, ty.is_dir(), meta.len(), meta.modified().ok())
 }
 
+fn ftp_entry(name: &str, file: &suppaftp::list::File) -> Result<Entry> {
+    ensure!(!file.is_symlink(), "Cannot follow a server symlink");
+    let modified = (file.modified() != SystemTime::UNIX_EPOCH).then_some(file.modified());
+    file_entry(
+        name.to_owned(),
+        file.is_directory(),
+        file.size() as u64,
+        modified,
+    )
+}
+
+fn unsupported(status: Status) -> bool {
+    matches!(
+        status,
+        Status::BadCommand
+            | Status::BadArguments
+            | Status::NotImplemented
+            | Status::NotImplementedParameter
+    )
+}
+
 fn ftp_entries(lines: Vec<String>, mlsd: bool) -> Result<Vec<Entry>> {
     let mut rows = vec![];
     for line in lines {
@@ -256,10 +277,11 @@ fn ftp_entries(lines: Vec<String>, mlsd: bool) -> Result<Vec<Entry>> {
         }
         let file = if mlsd {
             let facts = line.split_once("; ").map(|(f, _)| f).unwrap_or_default();
-            if facts
-                .split(';')
-                .any(|v| v.eq_ignore_ascii_case("type=cdir") || v.eq_ignore_ascii_case("type=pdir"))
-            {
+            if facts.split(';').any(|v| {
+                v.eq_ignore_ascii_case("type=cdir")
+                    || v.eq_ignore_ascii_case("type=pdir")
+                    || v.to_ascii_lowercase().starts_with("type=os.unix=slink")
+            }) {
                 continue;
             }
             ListParser::parse_mlsd(&line)
@@ -270,13 +292,7 @@ fn ftp_entries(lines: Vec<String>, mlsd: bool) -> Result<Vec<Entry>> {
         if matches!(file.name(), "." | "..") || file.is_symlink() {
             continue;
         }
-        let modified = (file.modified() != SystemTime::UNIX_EPOCH).then_some(file.modified());
-        rows.push(file_entry(
-            file.name().to_owned(),
-            file.is_directory(),
-            file.size() as u64,
-            modified,
-        )?);
+        rows.push(ftp_entry(file.name(), &file)?);
     }
     Ok(rows)
 }
@@ -313,15 +329,7 @@ impl Session {
                 f.cwd(dir).await?;
                 match f.mlsd(None).await {
                     Ok(lines) => ftp_entries(lines, true),
-                    Err(FtpError::UnexpectedResponse(r))
-                        if matches!(
-                            r.status,
-                            Status::BadCommand
-                                | Status::BadArguments
-                                | Status::NotImplemented
-                                | Status::NotImplementedParameter
-                        ) =>
-                    {
+                    Err(FtpError::UnexpectedResponse(r)) if unsupported(r.status) => {
                         ftp_entries(f.list(None).await?, false)
                     }
                     Err(e) => Err(e.into()),
@@ -338,7 +346,24 @@ impl Session {
                 Err(SftpError::Status(e)) if e.status_code == StatusCode::NoSuchFile => Ok(None),
                 Err(e) => Err(e.into()),
             },
-            Self::Ftp(_) => Ok(self.list(dir).await?.into_iter().find(|e| e.name == name)),
+            Self::Ftp(ftp) => {
+                // MLST avoids downloading an entire folder for each file in a large transfer.
+                let path = format!("{dir}{name}");
+                match ftp.mlst(Some(&path)).await {
+                    Ok(line) => {
+                        if let Ok(file) = ListParser::parse_mlst(&line)
+                            && (file.name() == path || file.name() == name)
+                        {
+                            return Ok(Some(ftp_entry(name, &file)?));
+                        }
+                    }
+                    // A 550 can mean permission denied. Confirm absence in the parent listing.
+                    Err(FtpError::UnexpectedResponse(r))
+                        if unsupported(r.status) || r.status == Status::FileUnavailable => {}
+                    Err(e) => return Err(e.into()),
+                }
+                Ok(self.list(dir).await?.into_iter().find(|e| e.name == name))
+            }
         }
     }
 
