@@ -5,6 +5,7 @@ mod connections;
 mod dialogs;
 mod properties;
 mod queue;
+mod sync;
 mod tray;
 mod versions;
 
@@ -140,6 +141,7 @@ pub struct Workspace {
     limit: u64,
     tray: Option<tray::Tray>,
     quitting: bool,
+    comparing: Option<tokio::task::AbortHandle>,
 }
 
 impl Workspace {
@@ -175,6 +177,7 @@ impl Workspace {
                 .map_err(|e| eprintln!("Tray unavailable: {e}"))
                 .ok(),
             quitting: false,
+            comparing: None,
         };
         if let Some(home) = dirs::home_dir() {
             view.navigate(0, Location::Local(home), cx);
@@ -388,8 +391,16 @@ impl Workspace {
                         Button::new("sync")
                             .ghost()
                             .small()
-                            .icon(I::RefreshCw)
-                            .label("Sync folders")
+                            .icon(if self.comparing.is_some() {
+                                I::X
+                            } else {
+                                I::RefreshCw
+                            })
+                            .label(if self.comparing.is_some() {
+                                "Cancel comparison"
+                            } else {
+                                "Sync folders"
+                            })
                             .on_click(cx.listener(|s, _, w, cx| s.sync(w, cx))),
                     )
                     .child(div().flex_1())

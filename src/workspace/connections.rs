@@ -293,7 +293,7 @@ impl Workspace {
         Self::confirm(
             "Remove connection?",
             format!(
-                "Forget {} and its bookmarks on this computer? Remote objects will stay in place.",
+                "Forget {}, its bookmarks and saved sync pairs? Remote objects will stay in place.",
                 p.name
             ),
             "Remove",
@@ -302,9 +302,7 @@ impl Workspace {
             cx,
             move |s, _, cx| {
                 let mut next = s.settings.clone();
-                next.profiles.retain(|v| v.id != p.id);
-                next.bookmarks
-                    .retain(|m| !matches!(m,Bookmark::Remote{profile,..} if profile==&p.id));
+                next.forget_profile(&p.id);
                 if s.save(next, cx) {
                     s.disconnect(&p.id);
                     if p.stored_key {
@@ -388,7 +386,7 @@ impl Workspace {
         .detach()
     }
 
-    fn prepare_remote(
+    pub(super) fn prepare_remote(
         p: Profile,
         keys: Option<Keys>,
         cx: &App,
@@ -443,7 +441,7 @@ impl Workspace {
         }
     }
 
-    fn show_remote(
+    pub(super) fn show_remote(
         &mut self,
         remote: Arc<Remote>,
         side: usize,

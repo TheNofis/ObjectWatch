@@ -1,6 +1,6 @@
 use super::*;
 use crate::plan::plan;
-use gpui_component::{dialog::DialogButtonProps, progress::Progress as ProgressBar};
+use gpui_component::progress::Progress as ProgressBar;
 
 #[derive(PartialEq)]
 enum Status {
@@ -243,101 +243,6 @@ impl Workspace {
             },
             cx,
         );
-    }
-
-    pub(super) fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let (Some(from), Some(to)) = (
-            self.panes[self.active].location.clone(),
-            self.panes[1 - self.active].location.clone(),
-        ) else {
-            return self.error("Open the source and destination first", cx);
-        };
-        if from.is_root() || to.is_root() {
-            return self.error("Open a folder or bucket in each pane", cx);
-        }
-        let label = format!(
-            "From  {}\nTo  {}\n\nCompare all files and subfolders. Equal-size files are read to verify their contents. This can incur download costs. Destination-only files stay in place.",
-            from.describe(),
-            to.describe()
-        );
-        Self::confirm(
-            "Compare folders?",
-            label,
-            "Compare",
-            false,
-            w,
-            cx,
-            move |s, w, cx| {
-                s.load_dialog(
-                    "Comparing folders…",
-                    plan(
-                        from.clone(),
-                        to.clone(),
-                        None,
-                        false,
-                        s.settings.show_hidden,
-                    ),
-                    |s, files, w, cx| {
-                        if files.is_empty() {
-                            s.notice = Some(("Folders are up to date".into(), false));
-                        } else {
-                            s.review(files, w, cx);
-                        }
-                    },
-                    w,
-                    cx,
-                );
-            },
-        );
-    }
-
-    fn review(&self, files: Vec<Transfer>, w: &mut Window, cx: &mut Context<Self>) {
-        let weak = cx.weak_entity();
-        let replacements = files.iter().filter(|v| v.replace.is_some()).count();
-        w.open_alert_dialog(cx, move |d, _, _| {
-            let weak = weak.clone();
-            let mut list = v_flex().id("changes").overflow_y_scroll().max_h(px(320.));
-            for t in &files {
-                list = list.child(
-                    h_flex()
-                        .gap_3()
-                        .py_1()
-                        .child(
-                            text(if t.replace.is_some() {
-                                "Replace"
-                            } else {
-                                "Add"
-                            })
-                            .text_color(rgb(if t.replace.is_some() { WARN } else { AMBER }))
-                            .w(px(70.)),
-                        )
-                        .child(
-                            text(format!(
-                                "{} / {}",
-                                t.to.describe().trim_end_matches('/'),
-                                t.name
-                            ))
-                            .flex_1()
-                            .text_ellipsis_start(),
-                        )
-                        .child(text(bytes(t.item.size))),
-                );
-            }
-            let tasks = files.clone();
-            d.confirm()
-                .width(px(640.))
-                .title("Review changes")
-                .description(format!(
-                    "{} additions, {replacements} replacements, no deletions",
-                    files.len() - replacements
-                ))
-                .child(list)
-                .button_props(DialogButtonProps::default().ok_text("Apply changes"))
-                .on_ok(move |_, _, cx| {
-                    let _ = weak.update(cx, |s, cx| s.enqueue(tasks.clone(), cx));
-                    true
-                })
-        });
     }
 
     pub(super) fn toggle(&mut self, index: Option<usize>, cx: &mut Context<Self>) {

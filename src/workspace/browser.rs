@@ -224,8 +224,23 @@ impl Workspace {
             .text_color(rgb(0xd9dce2))
             .child(list)
             .child(
-                side_item("jobs", I::RefreshCw, "Sync jobs", false)
-                    .on_click(cx.listener(|s, _, w, cx| s.sync(w, cx))),
+                side_item(
+                    "jobs",
+                    I::RefreshCw,
+                    if self.comparing.is_some() {
+                        "Cancel comparison"
+                    } else {
+                        "Sync jobs"
+                    },
+                    false,
+                )
+                .on_click(cx.listener(|s, _, w, cx| {
+                    if s.comparing.is_some() {
+                        s.sync(w, cx)
+                    } else {
+                        s.sync_jobs(w, cx)
+                    }
+                })),
             )
             .child(
                 side_item("settings", I::Settings2, "Settings", false)
