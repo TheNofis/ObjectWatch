@@ -32,7 +32,20 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The default tests use temporary directories and test credentials. Integration tests create, modify and delete buckets. They target two fixed loopback ports and use fixture credentials. Start one of the following disposable servers in a separate terminal. Keep these ports separate from any real storage.
+The default tests use temporary directories and test credentials. The ignored tests need disposable servers on loopback. They create, modify and delete files and buckets. Keep the fixture ports separate from any real storage.
+
+### FTP, FTPS and SFTP
+
+The [file server fixture](../tests/file_servers.py) starts FTP, explicit FTPS, implicit FTPS and SFTP on randomly assigned ports at `127.0.0.1`. It generates a temporary certificate, SSH host key and encrypted client key. It requires Python, OpenSSL 3 and the packages below. The test run used Python 3.12.
+
+```sh
+venv=$(mktemp -d)
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install pyftpdlib==2.2.0 pyOpenSSL==26.5.1 asyncssh==2.25.0 bcrypt
+"$venv/bin/python" tests/file_servers.py
+```
+
+In another terminal, run the command printed by the fixture to test file servers alone. Its two environment variables point to the temporary fixture directory and the test certificate. Keep them scoped to the test process. To include the multipart transfer across FTP, S3 and SFTP, start Moto or MinIO as well. Keep both variable assignments from the printed command and replace the Cargo command with `cargo test --locked -- --include-ignored`. For MinIO add `OBJECTWATCH_TEST_MINIO=1` before `cargo`. Stop the fixture with Ctrl+C to remove its temporary files.
 
 ### Moto
 
@@ -45,7 +58,7 @@ python3 -m venv "$venv"
 "$venv/bin/moto_server" -H 127.0.0.1 -p 19856
 ```
 
-With the server running, run `cargo test --locked -- --include-ignored` from the repository.
+For Moto alone, run `cargo test --locked -- --include-ignored --skip files::tests` from the repository.
 
 ### MinIO
 
@@ -56,19 +69,21 @@ MINIO_ROOT_USER=objectwatch MINIO_ROOT_PASSWORD=objectwatch-test-secret \
   MINIO_BROWSER=off minio server --address 127.0.0.1:19857 "$(mktemp -d)"
 ```
 
-Run `OBJECTWATCH_TEST_MINIO=1 cargo test --locked -- --ignored` in the repository. Stop the fixture with Ctrl+C after testing.
+For MinIO alone, run `OBJECTWATCH_TEST_MINIO=1 cargo test --locked -- --ignored --skip files::tests` in the repository. Stop the fixture with Ctrl+C after testing.
 
 To try the client against this server, use the same test keys and `http://127.0.0.1:19857`, select path-style URLs, set region `us-east-1` and turn off keychain storage. Leave **Starting bucket** blank to create a bucket with **New bucket**.
 
 ## Transfer behavior
 
 - Local downloads use a temporary file in the destination directory. The completed file is published after checking the byte count and flushing to disk. New destinations use a no-clobber operation. An approved replacement checks the destination again before committing.
+- File server uploads use a temporary `ow-*.part` file. ObjectWatch checks the transfer result, file size and destination before renaming. An interrupted process or a lost connection can leave the temporary file on the server. SFTP replacements require the server's POSIX rename extension. Choose **Keep both** if replacement is unavailable.
+- FTP and FTPS use passive binary transfers. The client prefers [MLST and MLSD](https://www.rfc-editor.org/rfc/rfc3659.html#section-7) and can parse common Unix and DOS listings from older servers. File server change detection uses size and available modification times. Same-size changes within a timestamp interval can go undetected. Another writer can also change the destination between the check and the final rename. Avoid simultaneous edits when moving files.
 - The S3 data path uses [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) and source ETags. An incompatible provider can reject an operation. Bucket settings use a separate read before a change, so concurrent administrators can still race.
-- Within one connection the client uses [server-side copy](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html) up to 5,000,000,000 bytes and multipart copy above that. Cross-connection transfers stream data through the client. Streamed uploads above 8 MiB use multipart upload. The client buffers one part at a time per transfer and limits streamed parts to 512 MiB each.
+- Within one S3 connection the client uses [server-side copy](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html) up to 5,000,000,000 bytes and multipart copy above that. Cross-connection transfers stream data through the client. Streamed S3 uploads above 8 MiB use multipart upload. The client buffers one part at a time per transfer and limits streamed parts to 512 MiB each.
 - The speed limit applies to client reads. An in-flight request may finish before a pause or cancellation takes effect. Server-side copies run at the provider's speed. An interrupted process or a failed abort may leave parts on the server. Inspect **Multipart uploads** in the bucket controls.
 - Paths use slash-separated folder semantics. Empty S3 folders use zero-byte markers. An object ending in a slash is treated as a folder marker. Nonempty markers are preserved during folder cleanup. Avoid keys with empty, dot, dot-dot or backslash components. Names must work on the local filesystem for downloads. Local symbolic links, special files and non-UTF-8 filenames are skipped in directory listings.
 - Sync compares file bytes. Changes to ownership, filesystem attributes, S3 tags and ACLs alone do not trigger a transfer. Copies and restores can inherit the destination's default permissions, encryption and storage class. Verify these settings before moving data between providers.
 
 ## Verification scope
 
-Linux tests covered the unit suite, Moto, a standalone MinIO server and interactive GPUI sessions under X11 and Wayland. The Windows GNU and Apple Silicon targets were type-checked from Linux. The macOS check used runtime shaders with GPUI's Metal source assembled separately. Neither cross-check built or launched a native desktop release. Local STS and IAM Identity Center fixtures verified role assumption and an existing SSO token cache. Live AWS accounts and interactive SSO were not exercised.
+Linux tests covered the unit suite, Moto, a standalone MinIO server and interactive GPUI sessions under X11 and Wayland. The new file server workflows were exercised under X11 with loopback servers and an isolated GNOME keyring. The Windows GNU and Apple Silicon targets were type-checked from Linux. The macOS check used runtime shaders with GPUI's Metal source assembled separately. Neither cross-check built or launched a native desktop release. Local STS and IAM Identity Center fixtures verified role assumption and an existing SSO token cache. Live AWS accounts and interactive SSO were not exercised.

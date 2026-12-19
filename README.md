@@ -1,6 +1,6 @@
 # ObjectWatch
 
-ObjectWatch is a native, dual-pane file manager for Amazon S3 and S3-compatible storage. Open a local folder, a bucket or a different account on either side. The transfer queue stays visible as you browse. Built with Rust, GPUI and gpui-component.
+ObjectWatch is a native, dual-pane file manager for Amazon S3, S3-compatible storage, FTP, FTPS and SFTP. Open a local folder, a bucket or a file server on either side. The transfer queue stays visible as you browse. Built with Rust, GPUI and gpui-component.
 
 ![ObjectWatch running on Linux with two file lists, three transfers in progress, one name conflict and one queued upload](docs/workspace.png)
 
@@ -14,9 +14,24 @@ cargo run --locked
 
 The repository pins Rust 1.100.1. Use `cargo build --release --locked` for an optimized executable in `target/release`. The client has been run on Linux under X11 and Wayland. Windows and macOS have had cross-target type checks only.
 
-## Connect
+## Connect to a file server
 
-1. Choose **Add connection** in the empty pane or **+** beside **Connections**.
+Choose **Add connection** or **+** beside **Connections**. Select a protocol, give the connection a name, and enter the host and username. Use a hostname or IP address without a scheme, port or path. Leave **Port** blank for the default. **Starting folder** accepts an absolute path such as `/reports`. Leave it blank to open the server's login directory.
+
+| Protocol | Default port | Sign-in and transport |
+| --- | --- | --- |
+| SFTP | 22 | Enter a password or select **Use an SSH private key** and **Browse…**. Enter the key passphrase if required. |
+| FTPS | 21 | Explicit TLS. ObjectWatch requires TLS on both the control and data connections and checks the server certificate. |
+| FTPS with **Use implicit TLS** | 990 | Starts TLS immediately. Use this mode when required by the server. |
+| FTP | 21 | [Plain FTP sends passwords and data without encryption](https://www.rfc-editor.org/rfc/rfc2577.html#section-4). Use SFTP or [FTPS](https://www.rfc-editor.org/rfc/rfc4217.html) whenever possible. |
+
+For SFTP, ObjectWatch checks a previously approved [SSH host key](https://www.rfc-editor.org/rfc/rfc4251.html#section-4.1) or looks for a match in `~/.ssh/known_hosts`. When **Verify SSH host key** appears, compare the full SHA-256 fingerprint with a trusted source before choosing **Trust & connect**. A changed key blocks sign-in. Verify any key rotation with the administrator before creating a new profile.
+
+Choose **Connect** to check access to the starting folder and save the profile. Passwords and passphrases can go in the system keychain. Clear the checkbox to keep them in memory for the session. The settings file contains the host, port, username, folder, key file path and any approved fingerprint. The private key stays in the file you chose.
+
+## Connect to S3
+
+1. Choose **Add connection** in the empty pane or **+** beside **Connections**, then select **S3**.
 2. Enter a name and a region. Leave **S3 endpoint** empty for AWS. For another service, use its S3 API endpoint and enable **Use path-style URLs** if required. Custom endpoints require HTTPS outside loopback.
 3. Enter a **Starting bucket** if you have permission to browse a bucket but cannot list the whole account. Enter the bucket name without a path.
 4. Choose one credential source and click **Connect**. ObjectWatch checks list access before saving the connection.
@@ -31,28 +46,28 @@ Use an endpoint you trust with the selected account. ObjectWatch can use default
 
 ## Work with files
 
-The left pane starts in your home folder. The first connection opens on the right. To open another account, focus the pane to replace and choose the connection. Click a path to enter an absolute local path or an S3 location such as `s3://studio-store/2026/Coastline/`.
+The left pane starts in your home folder. The first connection opens on the right. To open another account, focus the pane to replace and choose the connection. Click a path to enter an absolute local or server path, or an S3 location such as `s3://studio-store/2026/Coastline/`.
 
 - **Transfer.** Select files or folders in the source pane. Use **Upload**, **Download** or **Copy**, or drag them to the destination pane. You can also drop files from the desktop. Changing tabs does not redirect an existing transfer.
 - **Resolve a conflict.** In **Transfers**, choose **Resolve** and then **Skip**, **Keep both** with a new name, or **Replace**. Failed jobs have details and a retry action.
-- **Share.** Select one remote file and choose **Share link**. Set a download lifetime from 1 minute to 7 days, or copy an unsigned URL for someone who already has access. Treat a [presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) as a secret. It can expire sooner if the signing credentials expire.
+- **Share.** Select one S3 object and choose **Share link**. Set a download lifetime from 1 minute to 7 days, or copy an unsigned URL for someone who already has access. Treat a [presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) as a secret. It can expire sooner if the signing credentials expire.
 - **Sync.** Choose **Sync folders**, check the direction and use **Reverse** if needed. Comparison reads both trees, ignores view filters and follows the hidden-local-files setting. It can read the entire contents of equal-size objects and incur download costs. New files are selected by default. Review replacements individually. Files found only at the destination stay there. Saved pairs run manually from **Sync jobs**.
 - **Manage transfers.** Up to three jobs run at once. Set a per-transfer speed limit in **Settings**. Pause, resume or cancel jobs from the queue. Closing the window during active transfers minimizes it. Use the tray or menu bar to show the window, pause all jobs or quit. Queue state and history last for the current process.
 
 ## Inspect storage
 
-Press **F3** on a selection or use **Properties**. The information button in a remote path opens the bucket controls.
+Press **F3** on a selection or use **Properties**. The information button in an S3 path opens the bucket controls.
 
 | Selection | Available actions |
 | --- | --- |
-| Local file or folder | Copy its path. Preview the first 64 KiB of a UTF-8 text file read-only. |
+| Local, FTP, FTPS or SFTP file or folder | Copy its path. Preview the first 64 KiB of a UTF-8 text file read-only. |
 | S3 folder | Copy the S3 URI and count current objects and bytes by storage class under the prefix. |
 | S3 object | Copy its URI, preview text, inspect metadata and the access list, edit tags, request archive retrieval and browse versions. Share, download, restore or permanently delete a specific version. |
 | Bucket | Inspect usage, manage tags, versioning, delete markers and unfinished multipart uploads. Review access lists, public access blocks, policy, CORS, default encryption and lifecycle rules. |
 
 Creating a new lifecycle rule supports expiration or cleanup of incomplete multipart uploads. Review the prefix and age carefully. [Expiration rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html) can apply to existing objects. Provider capabilities and account permissions vary.
 
-**Deletion and moves.** Local deletes bypass the trash. Only empty local folders and empty buckets can be deleted. Deleting a remote folder includes nested objects, even ones hidden by a filter. A move deletes each source file after its copy succeeds. A cancelled move can leave files in both locations. S3 renames also use copy and delete.
+**Deletion and moves.** Local deletes bypass the trash. File server deletes are permanent. Local folders, file server folders and S3 buckets must be empty to delete them. Deleting an S3 folder includes nested objects, even ones hidden by a filter. A move deletes each source file after its copy succeeds. A cancelled move can leave files in both locations. S3 renames also use copy and delete.
 
 ## Keyboard
 
