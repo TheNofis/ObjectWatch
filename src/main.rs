@@ -1,4 +1,5 @@
 mod bucket;
+mod files;
 mod history;
 mod inspect;
 mod lifecycle;
