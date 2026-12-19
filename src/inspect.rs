@@ -321,6 +321,20 @@ impl Location {
         }
         let mut data = vec![];
         match self {
+            Self::Files(server, dir) => {
+                server.check(dir, item).await?;
+                let mut file = server.open(dir, &item.name, false).await?;
+                data.resize(item.size.min(PREVIEW_LIMIT) as usize, 0);
+                let mut rest = &mut data[..];
+                while !rest.is_empty() {
+                    let n = file.read(rest).await?;
+                    ensure!(n > 0, "Server file ended unexpectedly");
+                    rest = &mut rest[n..];
+                }
+                if item.size <= PREVIEW_LIMIT {
+                    file.finish().await?;
+                }
+            }
             Self::Local(dir) => {
                 let path = dir.join(&item.name);
                 ensure!(

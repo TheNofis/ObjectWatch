@@ -18,6 +18,7 @@ pub struct Remote {
 pub enum Location {
     Local(PathBuf),
     S3(Arc<Remote>, String, String),
+    Files(Arc<crate::files::FileServer>, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -212,6 +213,7 @@ impl Location {
     pub fn same_folder(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Local(a), Self::Local(b)) => a == b,
+            (Self::Files(a, pa), Self::Files(b, pb)) => a.same_server(b) && pa == pb,
             (Self::S3(a, ba, pa), Self::S3(b, bb, pb)) => {
                 a.profile.endpoint.trim_end_matches('/') == b.profile.endpoint.trim_end_matches('/')
                     && ba == bb
@@ -224,6 +226,7 @@ impl Location {
     pub fn describe(&self) -> String {
         match self {
             Self::Local(path) => path.display().to_string(),
+            Self::Files(server, path) => format!("{} · {path}", server.profile.name),
             Self::S3(remote, bucket, prefix) => {
                 format!("{} / {bucket}/{prefix}", remote.profile.name)
             }
@@ -233,6 +236,7 @@ impl Location {
     pub fn label(&self) -> &str {
         match self {
             Self::Local(_) => "Local",
+            Self::Files(server, _) => &server.profile.name,
             Self::S3(remote, ..) => &remote.profile.name,
         }
     }
@@ -240,6 +244,11 @@ impl Location {
     pub fn bookmark(&self) -> Bookmark {
         match self {
             Self::Local(p) => Bookmark::Local(p.clone()),
+            Self::Files(server, path) => Bookmark::Remote {
+                profile: server.profile.id.clone(),
+                bucket: String::new(),
+                prefix: path.clone(),
+            },
             Self::S3(remote, bucket, prefix) => Bookmark::Remote {
                 profile: remote.profile.id.clone(),
                 bucket: bucket.clone(),
@@ -255,6 +264,10 @@ impl Location {
     pub fn parent(&self) -> Option<Self> {
         match self {
             Self::Local(p) => p.parent().map(|p| Self::Local(p.to_owned())),
+            Self::Files(server, path) => path
+                .trim_end_matches('/')
+                .rsplit_once('/')
+                .map(|(p, _)| Self::Files(server.clone(), format!("{p}/"))),
             Self::S3(r, b, p) if !p.is_empty() => {
                 let parent = p
                     .trim_end_matches('/')
@@ -274,6 +287,7 @@ impl Location {
         validate_name(name)?;
         Ok(match self {
             Self::Local(path) => Self::Local(path.join(name)),
+            Self::Files(server, path) => Self::Files(server.clone(), format!("{path}{name}/")),
             Self::S3(r, b, _) if b.is_empty() => Self::S3(r.clone(), name.into(), String::new()),
             Self::S3(r, b, p) => Self::S3(r.clone(), b.clone(), format!("{p}{name}/")),
         })
@@ -282,6 +296,7 @@ impl Location {
     pub async fn list(&self) -> Result<Vec<Entry>> {
         let mut rows = vec![];
         match self {
+            Self::Files(server, path) => return server.list(path).await,
             Self::Local(path) => {
                 let mut dir = tokio::fs::read_dir(path).await?;
                 while let Some(item) = dir.next_entry().await? {
@@ -353,6 +368,7 @@ impl Location {
         validate_name(name)?;
         match self {
             Self::Local(path) => tokio::fs::create_dir(path.join(name)).await?,
+            Self::Files(server, path) => server.create(path, name).await?,
             Self::S3(r, b, _) if b.is_empty() => {
                 let mut req = r.client.create_bucket().bucket(name);
                 if let Some(region) = r.client.config().region()
@@ -387,6 +403,7 @@ impl Location {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
                 result => result?,
             },
+            Self::Files(server, path) => return server.remove_empty(path).await,
             Self::S3(r, b, p) => {
                 ensure!(
                     !b.is_empty() && !p.is_empty() && p.ends_with('/'),
@@ -430,6 +447,7 @@ impl Location {
             return Ok(());
         }
         match self {
+            Self::Files(server, path) => server.remove(path, item).await?,
             Self::Local(p) => {
                 let path = p.join(&item.name);
                 item.check_local(&tokio::fs::symlink_metadata(&path).await?)?;
@@ -456,11 +474,13 @@ impl Location {
         Ok(())
     }
 
-    pub async fn rename_local(&self, item: &Entry, new_name: &str) -> Result<()> {
+    pub async fn rename(&self, item: &Entry, new_name: &str) -> Result<()> {
         validate_name(&item.name)?;
         validate_name(new_name)?;
-        let Self::Local(dir) = self else {
-            anyhow::bail!("Choose a local file or folder")
+        let dir = match self {
+            Self::Files(server, path) => return server.rename(path, item, new_name).await,
+            Self::Local(dir) => dir,
+            Self::S3(..) => anyhow::bail!("S3 renames require a transfer"),
         };
         let source = dir.join(&item.name);
         let target = dir.join(new_name);

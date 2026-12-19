@@ -167,6 +167,7 @@ impl Workspace {
         };
         let (label, value) = match &loc {
             Location::Local(p) => ("Absolute folder path", p.display().to_string()),
+            Location::Files(_, path) => ("Absolute server path", path.clone()),
             Location::S3(_, b, p) => ("Bucket and prefix or S3 URI", format!("{b}/{p}")),
         };
         Self::prompt(
@@ -182,6 +183,9 @@ impl Workspace {
                         let path = PathBuf::from(value);
                         ensure!(path.is_absolute(), "Enter an absolute path");
                         Location::Local(path)
+                    }
+                    Location::Files(r, _) => {
+                        Location::Files(r.clone(), crate::profile::server_folder(&value)?)
                     }
                     Location::S3(r, ..) => {
                         let mut loc = Location::S3(r.clone(), String::new(), String::new());
@@ -340,6 +344,8 @@ impl Workspace {
             "Only empty buckets can be deleted."
         } else if matches!(loc, Location::Local(_)) {
             "Local files bypass the trash. Only empty local folders can be deleted."
+        } else if matches!(loc, Location::Files(..)) {
+            "Server files are deleted permanently. Only empty folders can be deleted."
         } else {
             "Deleting unversioned objects is permanent."
         }
@@ -407,9 +413,9 @@ impl Workspace {
             ensure!(value != item.name, "Choose a different name");
             let loc = loc.clone();
             let item = item.clone();
-            if matches!(loc, Location::Local(_)) {
+            if !matches!(loc, Location::S3(..)) {
                 s.task(
-                    async move { loc.rename_local(&item, &value).await },
+                    async move { loc.rename(&item, &value).await },
                     Self::refresh_result,
                     cx,
                 );

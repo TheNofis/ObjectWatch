@@ -593,6 +593,16 @@ impl Workspace {
                         .unwrap_or_else(|| dir.display().to_string());
                     (I::HardDrive, name)
                 }
+                Location::Files(server, dir) => {
+                    let settings = server.settings();
+                    footer_info = format!(
+                        "{}  ·  {}:{}",
+                        settings.protocol.label(),
+                        server.profile.endpoint,
+                        settings.port
+                    );
+                    (I::Cloud, format!("{}  ·  {dir}", server.profile.name))
+                }
                 Location::S3(remote, b, p) => {
                     footer_info = format!(
                         "{}  ·  {}",
@@ -737,7 +747,7 @@ impl Workspace {
                 empty = empty
                     .child(icon(I::Cloud).size(px(28.)))
                     .child(
-                        text("Connect to S3")
+                        text("Connect to a server")
                             .text_color(rgb(INK))
                             .font_weight(FontWeight::SEMIBOLD),
                     )

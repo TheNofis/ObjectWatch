@@ -51,6 +51,18 @@ impl Tabs {
                 .unwrap_or(p.as_os_str())
                 .to_string_lossy()
                 .to_string(),
+            Some(Location::Files(server, dir)) => {
+                let name = dir
+                    .trim_end_matches('/')
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default();
+                if name.is_empty() {
+                    server.profile.name.clone()
+                } else {
+                    format!("{} · {name}", server.profile.name)
+                }
+            }
             Some(Location::S3(r, b, _)) if b.is_empty() => r.profile.name.clone(),
             Some(Location::S3(r, b, p)) => {
                 let name = if p.is_empty() {

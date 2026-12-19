@@ -363,8 +363,8 @@ impl Workspace {
         let source = &self.panes[self.active];
         let dest = &self.panes[1 - self.active];
         let label = match (&source.location, &dest.location) {
-            (Some(Location::Local(_)), Some(Location::S3(..))) => "Upload",
-            (Some(Location::S3(..)), Some(Location::Local(_))) => "Download",
+            (Some(Location::Local(_)), Some(Location::S3(..) | Location::Files(..))) => "Upload",
+            (Some(Location::S3(..) | Location::Files(..)), Some(Location::Local(_))) => "Download",
             _ => "Copy",
         };
         let can_copy = !source.selected.is_empty()

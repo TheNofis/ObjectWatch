@@ -1,4 +1,7 @@
-use crate::storage::{Entry, Kind, Location, copy_source, validate_name};
+use crate::{
+    files::ServerFile,
+    storage::{Entry, Kind, Location, copy_source, validate_name},
+};
 use anyhow::{Context, Result, bail, ensure};
 use aws_sdk_s3::{
     primitives::ByteStream,
@@ -51,7 +54,7 @@ impl Progress {
         } else {
             buf.len().min((limit / 10).max(1) as usize)
         };
-        let n = source.stream.read(&mut buf[..len]).await?;
+        let n = source.read(&mut buf[..len]).await?;
         if limit != 0 {
             tokio::time::sleep(Duration::from_secs_f64(n as f64 / limit as f64)).await;
         }
@@ -77,8 +80,37 @@ struct MoveCleanup {
 }
 
 struct Input {
-    stream: Box<dyn AsyncRead + Unpin + Send>,
+    stream: Source,
     headers: Headers,
+}
+
+enum Output {
+    Local(tokio::fs::File),
+    Server(ServerFile),
+}
+
+enum Source {
+    Reader(Box<dyn AsyncRead + Unpin + Send>),
+    Server(Option<ServerFile>),
+}
+
+impl Input {
+    async fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        match &mut self.stream {
+            Source::Reader(reader) => Ok(reader.read(buf).await?),
+            Source::Server(file) => {
+                let Some(stream) = file.as_mut() else {
+                    return Ok(0);
+                };
+                let n = stream.read(buf).await?;
+                if n == 0 {
+                    // FTP reports transfer failures on the control connection after data EOF.
+                    file.take().unwrap().finish().await?;
+                }
+                Ok(n)
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -173,20 +205,18 @@ impl Transfer {
 
     async fn input(&self) -> Result<Input> {
         let name = &self.item.name;
-        match &self.from {
+        let stream = match &self.from {
+            Location::Files(server, dir) => {
+                server.check(dir, &self.item).await?;
+                Source::Server(Some(server.open(dir, name, false).await?))
+            }
             Location::Local(dir) => {
                 let path = dir.join(name);
                 let meta = tokio::fs::symlink_metadata(&path).await?;
                 self.item.check_local(&meta)?;
                 let file = tokio::fs::File::open(path).await?;
                 self.item.check_local(&file.metadata().await?)?;
-                Ok(Input {
-                    stream: Box::new(file),
-                    headers: Headers {
-                        content_type: mime_guess::from_path(name).first_raw().map(String::from),
-                        ..Headers::default()
-                    },
-                })
+                Source::Reader(Box::new(file))
             }
             Location::S3(remote, bucket, prefix) => {
                 let object = remote
@@ -198,8 +228,8 @@ impl Transfer {
                     .set_if_match(self.item.etag.clone())
                     .send()
                     .await?;
-                Ok(Input {
-                    stream: Box::new(object.body.into_async_read()),
+                return Ok(Input {
+                    stream: Source::Reader(Box::new(object.body.into_async_read())),
                     headers: Headers {
                         content_type: object.content_type,
                         metadata: object.metadata,
@@ -210,12 +240,22 @@ impl Transfer {
                         tagged: object.tag_count.unwrap_or(0) > 0,
                         version: object.version_id,
                     },
-                })
+                });
             }
-        }
+        };
+        Ok(Input {
+            stream,
+            headers: Headers {
+                content_type: mime_guess::from_path(name).first_raw().map(String::from),
+                ..Headers::default()
+            },
+        })
     }
 
-    async fn check_local_source(&self) -> Result<()> {
+    async fn check_source(&self) -> Result<()> {
+        if let Location::Files(server, dir) = &self.from {
+            return server.check(dir, &self.item).await;
+        }
         if let Location::Local(dir) = &self.from {
             let meta = tokio::fs::symlink_metadata(dir.join(&self.item.name)).await?;
             self.item.check_local(&meta)?;
@@ -225,6 +265,14 @@ impl Transfer {
 
     async fn check_destination(&self) -> Result<()> {
         let current = match &self.to {
+            Location::Files(server, dir) => {
+                let found = server.entry(dir, &self.name).await?;
+                ensure!(
+                    found.as_ref().is_none_or(|e| e.kind == Kind::File),
+                    "Destination is a folder"
+                );
+                found
+            }
             Location::Local(dir) => match tokio::fs::symlink_metadata(dir.join(&self.name)).await {
                 Err(e) if e.kind() == ErrorKind::NotFound => None,
                 result => {
@@ -273,6 +321,39 @@ impl Transfer {
         Ok(())
     }
 
+    async fn copy_to(
+        &self,
+        input: &mut Input,
+        progress: &Progress,
+        mut output: Output,
+    ) -> Result<()> {
+        let mut buf = vec![0; 256 * 1024];
+        loop {
+            let n = progress.read(input, &mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            match &mut output {
+                Output::Local(file) => file.write_all(&buf[..n]).await?,
+                Output::Server(file) => file.write_all(&buf[..n]).await?,
+            }
+            progress.bytes.fetch_add(n as u64, Relaxed);
+        }
+        ensure!(
+            progress.bytes.load(Relaxed) == self.item.size,
+            "Source size changed during transfer"
+        );
+        match output {
+            Output::Server(file) => file.finish().await?,
+            Output::Local(mut file) => {
+                file.flush().await?;
+                file.sync_all().await?;
+            }
+        }
+        self.check_source().await?;
+        progress.ready().await
+    }
+
     pub async fn run(&self, progress: &Progress) -> Result<()> {
         validate_name(&self.item.name)?;
         validate_name(&self.name)?;
@@ -315,6 +396,11 @@ impl Transfer {
         if self.item.kind == Kind::Folder {
             match &self.to {
                 Location::Local(p) => ensure_directory(&p.join(&self.name)).await?,
+                Location::Files(server, path) => {
+                    server
+                        .ensure_directory(&format!("{path}{}/", self.name))
+                        .await?
+                }
                 _ => self.to.create(&self.name).await?,
             }
             return self.finish_move(progress).await;
@@ -334,30 +420,41 @@ impl Transfer {
                 self.check_destination().await?;
                 let mut input = self.input().await?;
                 let temp = NamedTempFile::new_in(dir)?;
-                let mut out = tokio::fs::File::from_std(temp.reopen()?);
-                let mut buf = vec![0; 256 * 1024];
-                loop {
-                    let n = progress.read(&mut input, &mut buf).await?;
-                    if n == 0 {
-                        break;
-                    }
-                    out.write_all(&buf[..n]).await?;
-                    progress.bytes.fetch_add(n as u64, Relaxed);
-                }
-                ensure!(
-                    progress.bytes.load(Relaxed) == self.item.size,
-                    "Source size changed during transfer"
-                );
-                out.flush().await?;
-                out.sync_all().await?;
-                drop(out);
-                progress.ready().await?;
-                self.check_local_source().await?;
+                let out = tokio::fs::File::from_std(temp.reopen()?);
+                self.copy_to(&mut input, progress, Output::Local(out))
+                    .await?;
                 if self.replace.is_some() {
                     self.check_destination().await?;
                     temp.persist(dest)?;
                 } else {
                     temp.persist_noclobber(dest)?;
+                }
+            }
+            Location::Files(server, dir) => {
+                server.ensure_directory(dir).await?;
+                self.check_destination().await?;
+                let mut input = self.input().await?;
+                let temp = format!("ow-{}.part", uuid::Uuid::new_v4());
+                let out = server.open(dir, &temp, true).await?;
+                let result = async {
+                    self.copy_to(&mut input, progress, Output::Server(out))
+                        .await?;
+                    server
+                        .publish(
+                            dir,
+                            &temp,
+                            &self.name,
+                            self.item.size,
+                            self.replace.as_ref(),
+                        )
+                        .await
+                }
+                .await;
+                if let Err(err) = result {
+                    if let Err(cleanup) = server.discard(dir, &temp).await {
+                        bail!("{err}. Could not clean up {temp}: {cleanup}");
+                    }
+                    return Err(err);
                 }
             }
             Location::S3(..) => {
@@ -400,11 +497,16 @@ impl Transfer {
         let mut a = vec![0; 128 * 1024];
         let mut b = vec![0; a.len()];
         loop {
-            let n = left.stream.read(&mut a).await?;
+            let n = left.read(&mut a).await?;
             if n == 0 {
-                return Ok(right.stream.read(&mut b[..1]).await? == 0);
+                return Ok(right.read(&mut b[..1]).await? == 0);
             }
-            right.stream.read_exact(&mut b[..n]).await?;
+            let mut used = 0;
+            while used < n {
+                let count = right.read(&mut b[used..n]).await?;
+                ensure!(count > 0, "Destination size changed during comparison");
+                used += count;
+            }
             if a[..n] != b[..n] {
                 return Ok(false);
             }
@@ -465,7 +567,7 @@ impl Transfer {
             read_part(&mut input, &mut buf, progress, true).await?;
             let tags = self.source_tags(&input.headers).await?;
             progress.ready().await?;
-            self.check_local_source().await?;
+            self.check_source().await?;
             client
                 .put_object()
                 .bucket(bucket)
@@ -603,7 +705,7 @@ impl Transfer {
                 }
             }
             progress.ready().await?;
-            self.check_local_source().await?;
+            self.check_source().await?;
             client
                 .complete_multipart_upload()
                 .bucket(bucket)
@@ -645,7 +747,7 @@ async fn read_part(
         offset += n;
         progress.bytes.fetch_add(n as u64, Relaxed);
     }
-    if last && input.stream.read(&mut [0]).await? != 0 {
+    if last && input.read(&mut [0]).await? != 0 {
         bail!("Source file grew during upload")
     }
     progress.ready().await

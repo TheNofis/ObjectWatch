@@ -8,6 +8,7 @@ use std::collections::HashMap;
 fn overlaps(from: &Location, to: &Location) -> bool {
     match (from, to) {
         (Location::Local(src), Location::Local(dest)) => dest.starts_with(src),
+        (Location::Files(a, pa), Location::Files(b, pb)) => a.same_server(b) && pb.starts_with(pa),
         (Location::S3(a, ba, pa), Location::S3(b, bb, pb)) => {
             a.profile.endpoint.trim_end_matches('/') == b.profile.endpoint.trim_end_matches('/')
                 && ba == bb
@@ -328,7 +329,7 @@ mod tests {
         assert!(!source.join("folder/nested").exists());
         assert!(!source.join("folder/empty").exists());
         let item = from.list().await?.remove(0);
-        from.rename_local(&item, "new").await?;
+        from.rename(&item, "new").await?;
         assert!(source.join("new/.private").exists());
         Ok(())
     }

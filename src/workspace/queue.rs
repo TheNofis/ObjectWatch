@@ -66,8 +66,8 @@ impl Job {
     }
     fn action(&self) -> &'static str {
         match (&self.task.from, &self.task.to) {
-            (Location::Local(_), Location::S3(..)) => "Uploading",
-            (Location::S3(..), Location::Local(_)) => "Downloading",
+            (Location::Local(_), Location::S3(..) | Location::Files(..)) => "Uploading",
+            (Location::S3(..) | Location::Files(..), Location::Local(_)) => "Downloading",
             _ if self.task.move_source => "Moving",
             _ => "Copying",
         }

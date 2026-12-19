@@ -162,6 +162,9 @@ impl Workspace {
             }
             let path = match (&target, &selection) {
                 (Some(t), _) => Some(("Copy S3 URI", t.uri())),
+                (_, Some((Location::Files(_, dir), item))) => {
+                    Some(("Copy path", format!("{dir}{}", item.name)))
+                }
                 (_, Some((Location::Local(dir), item))) => {
                     Some(("Copy path", dir.join(&item.name).display().to_string()))
                 }
