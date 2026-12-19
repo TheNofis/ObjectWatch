@@ -89,7 +89,7 @@ async fn move_cleanup_leaves_a_replaced_folder_alone() -> Result<()> {
 
 #[tokio::test]
 async fn move_keeps_source_when_the_published_file_is_lost_or_changed() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
     let source = temp.path().join("item");
     let dest = temp.path().join("out/item");
     fs::write(&source, b"original")?;
@@ -117,7 +117,7 @@ async fn move_keeps_source_when_the_published_file_is_lost_or_changed() -> Resul
 
 #[tokio::test]
 async fn cancellation_and_conflicts_preserve_destination() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
     let source = temp.path().join("source");
     fs::create_dir(&source)?;
     fs::write(source.join("item"), vec![1; 1024])?;

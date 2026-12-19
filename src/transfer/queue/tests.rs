@@ -57,7 +57,7 @@ fn limits_workers_and_serializes_clashing_paths_without_blocking_others() {
 
 #[tokio::test]
 async fn conflict_retries_are_bound_to_one_attempt() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let dir = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
     let from = Location::Local(dir.path().into());
     fs::write(dir.path().join("item"), b"new")?;
     let item = from.list().await?.remove(0);
