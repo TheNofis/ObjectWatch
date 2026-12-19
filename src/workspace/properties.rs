@@ -99,11 +99,12 @@ impl Workspace {
             return self.bucket_settings(self.active, w, cx);
         }
         let mut desc = loc.describe();
-        let target = if item.kind == Kind::File {
-            loc.object(&item.name).ok()
-        } else {
-            None
-        };
+        let mut target = loc.object(&item.name).ok();
+        if item.kind == Kind::Folder
+            && let Some(t) = &mut target
+        {
+            t.key.push('/');
+        }
         if item.kind == Kind::File {
             desc.push_str(&format!("\n{} bytes", item.size));
         }
@@ -114,23 +115,21 @@ impl Workspace {
                     .strftime("%b %d, %Y at %H:%M:%S")
             ));
         }
-        let name = item.name.clone();
-        let file = (item.kind == Kind::File).then_some((loc, item));
-        Self::properties(name, desc, target, file, w, cx);
+        Self::properties(item.name.clone(), desc, target, Some((loc, item)), w, cx);
     }
 
     fn properties(
         title: String,
         description: String,
         target: Option<Target>,
-        file: Option<(Location, Entry)>,
+        selection: Option<(Location, Entry)>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let weak = cx.weak_entity();
         w.open_dialog(cx, move |d, _, _| {
             let mut buttons = h_flex().pt_3().flex_wrap().gap_2();
-            if let Some((loc, item)) = file.clone() {
+            if let Some((loc, item)) = selection.clone().filter(|(_, e)| e.kind == Kind::File) {
                 let weak = weak.clone();
                 buttons = buttons.child(
                     Button::new("preview")
@@ -161,18 +160,26 @@ impl Workspace {
                         }),
                 );
             }
-            if let Some(target) = target.as_ref() {
-                let uri = target.uri();
+            let path = match (&target, &selection) {
+                (Some(t), _) => Some(("Copy S3 URI", t.uri())),
+                (_, Some((Location::Local(dir), item))) => {
+                    Some(("Copy path", dir.join(&item.name).display().to_string()))
+                }
+                _ => None,
+            };
+            if let Some((label, uri)) = path {
                 buttons = buttons.child(
                     Button::new("uri")
                         .small()
                         .icon(I::Copy)
-                        .label("Copy S3 URI")
+                        .label(label)
                         .on_click(move |_, w, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(uri.clone()));
                             w.close_dialog(cx);
                         }),
                 );
+            }
+            if let Some(target) = target.as_ref() {
                 let groups: &[(&str, &[&str])] = if target.key.is_empty() {
                     &[
                         (
@@ -193,6 +200,8 @@ impl Workspace {
                             &["Encryption", "Tags", "CORS", "Lifecycle"],
                         ),
                     ]
+                } else if target.key.ends_with('/') {
+                    &[("Storage", &["Size by class"])]
                 } else {
                     &[
                         ("Object", &["Metadata", "Tags", "Access list", "Versions"]),

@@ -376,6 +376,32 @@ mod tests {
             key: String::new(),
         };
         assert!(t.usage().await?.is_empty());
+        let keys = ["audio/voice/clip.wav", "audio-old/clip.wav"];
+        for key in keys {
+            t.remote
+                .client
+                .put_object()
+                .bucket(&t.bucket)
+                .key(key)
+                .body(aws_sdk_s3::primitives::ByteStream::from_static(b"sound"))
+                .send()
+                .await?;
+        }
+        let folder = Target {
+            key: "audio/".into(),
+            ..t.clone()
+        };
+        assert_eq!(folder.usage().await?["STANDARD"], (1, 5));
+        assert_eq!(t.usage().await?["STANDARD"], (2, 10));
+        for key in keys {
+            t.remote
+                .client
+                .delete_object()
+                .bucket(&t.bucket)
+                .key(key)
+                .send()
+                .await?;
+        }
         assert!(t.cors().await?.is_none());
         let cors = r#"[{"AllowedOrigins":["https://example.org"],"AllowedMethods":["GET","HEAD"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":120}]"#;
         if crate::storage::minio_fixture() {
