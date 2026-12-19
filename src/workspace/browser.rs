@@ -641,7 +641,7 @@ impl Workspace {
                     },
                 )
                 .child(
-                    tool(("filter", side), I::Search, "Filter by name")
+                    tool(("filter", side), I::Search, "Search or filter")
                         .on_click(cx.listener(move |s, _, w, cx| s.filter(side, w, cx))),
                 )
                 .child(

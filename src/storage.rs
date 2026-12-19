@@ -37,6 +37,18 @@ pub struct Entry {
 }
 
 impl Entry {
+    fn object(name: &str, object: &aws_sdk_s3::types::Object) -> Self {
+        Self {
+            name: name.into(),
+            kind: Kind::File,
+            size: object.size().unwrap_or_default().max(0) as u64,
+            modified: object
+                .last_modified()
+                .and_then(|v| jiff::Timestamp::from_second(v.secs()).ok()),
+            etag: object.e_tag().map(str::to_owned),
+        }
+    }
+
     pub fn local(name: String, meta: &std::fs::Metadata) -> Result<Self> {
         ensure!(
             meta.is_dir() || meta.is_file(),
@@ -122,7 +134,81 @@ pub fn copy_source(bucket: &str, key: &str, version: Option<&str>) -> String {
     source
 }
 
+pub struct SearchPage {
+    pub rows: Vec<Entry>,
+    pub scanned: usize,
+    pub next: Option<String>,
+}
+
 impl Location {
+    pub async fn search(&self, query: &str, mut cursor: Option<String>) -> Result<SearchPage> {
+        let Self::S3(remote, bucket, prefix) = self else {
+            anyhow::bail!("Choose a remote folder")
+        };
+        ensure!(
+            !bucket.is_empty() && !query.trim().is_empty(),
+            "Choose a bucket and enter a search term"
+        );
+        let needle = query.to_lowercase();
+        let mut rows = vec![];
+        let mut scanned = 0;
+        // Bound each scan even when a large bucket has no matches.
+        for _ in 0..10 {
+            let page = remote
+                .client
+                .list_objects_v2()
+                .bucket(bucket)
+                .prefix(prefix)
+                .set_continuation_token(cursor.clone())
+                .send()
+                .await?;
+            scanned += page.contents().len();
+            for object in page.contents() {
+                let key = object
+                    .key()
+                    .and_then(|key| key.strip_prefix(prefix))
+                    .context("Invalid object key")?;
+                if !key.ends_with('/') && key.to_lowercase().contains(&needle) {
+                    rows.push(Entry::object(key, object));
+                }
+            }
+            if page.is_truncated() != Some(true) {
+                cursor = None;
+                break;
+            }
+            let next = page
+                .next_continuation_token
+                .context("Missing search continuation token")?;
+            ensure!(
+                Some(&next) != cursor.as_ref(),
+                "Server repeated the same search results"
+            );
+            cursor = Some(next);
+            if !rows.is_empty() {
+                break;
+            }
+        }
+        Ok(SearchPage {
+            rows,
+            scanned,
+            next: cursor,
+        })
+    }
+
+    pub fn locate(&self, mut entry: Entry) -> Result<(Self, Entry)> {
+        let mut folder = self.clone();
+        let mut parts = entry.name.split('/').peekable();
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                validate_name(part)?;
+                entry.name = part.into();
+                break;
+            }
+            folder = folder.child(part)?;
+        }
+        Ok((folder, entry))
+    }
+
     pub fn same_folder(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Local(a), Self::Local(b)) => a == b,
@@ -255,15 +341,7 @@ impl Location {
                         if name.is_empty() {
                             continue;
                         }
-                        rows.push(Entry {
-                            name: name.into(),
-                            kind: Kind::File,
-                            size: object.size().unwrap_or_default().max(0) as u64,
-                            modified: object
-                                .last_modified()
-                                .and_then(|v| jiff::Timestamp::from_second(v.secs()).ok()),
-                            etag: object.e_tag().map(str::to_owned),
-                        });
+                        rows.push(Entry::object(name, object));
                     }
                 }
             }
@@ -467,6 +545,46 @@ pub async fn test_root() -> Result<Location> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "requires the local S3 test server (see README)"]
+    async fn search_is_scoped_and_resolves_nested_results() -> Result<()> {
+        let root = test_root().await?;
+        let bucket = format!("ow-find-{}", uuid::Uuid::new_v4());
+        root.create(&bucket).await?;
+        let base = root.child(&bucket)?;
+        let Location::S3(remote, ..) = &base else {
+            unreachable!()
+        };
+        for key in [
+            "data/inner/FILE.txt",
+            "data/FILE/",
+            "data/other",
+            "elsewhere/file",
+        ] {
+            remote
+                .client
+                .put_object()
+                .bucket(&bucket)
+                .key(key)
+                .send()
+                .await?;
+        }
+        let data = base.child("data")?;
+        let results = data.search("file", None).await?;
+        assert_eq!(results.scanned, 3);
+        assert!(results.next.is_none());
+        assert_eq!(results.rows.len(), 1);
+        let (parent, entry) = data.locate(results.rows.into_iter().next().unwrap())?;
+        assert!(parent.same_folder(&data.child("inner")?));
+        assert_eq!(entry, parent.list().await?.remove(0));
+        assert!(data.locate(Entry::folder("../wrong")).is_err());
+        for (dir, item) in crate::plan::removals(base.clone(), base.list().await?).await? {
+            dir.remove(&item).await?;
+        }
+        remote.client.delete_bucket().bucket(&bucket).send().await?;
+        Ok(())
+    }
+
     #[test]
     fn path_boundaries() {
         for name in ["..", ".", "../file", "a/b", "a\\b", "/abs", "a\0b", ""] {

@@ -145,7 +145,7 @@ impl Workspace {
         };
         let (label, value) = match &loc {
             Location::Local(p) => ("Absolute folder path", p.display().to_string()),
-            Location::S3(_, b, p) => ("Bucket and prefix", format!("{b}/{p}")),
+            Location::S3(_, b, p) => ("Bucket and prefix or S3 URI", format!("{b}/{p}")),
         };
         Self::prompt(
             "Go to folder",
@@ -164,6 +164,8 @@ impl Workspace {
                     Location::S3(r, ..) => {
                         let mut loc = Location::S3(r.clone(), String::new(), String::new());
                         for name in value
+                            .strip_prefix("s3://")
+                            .unwrap_or(&value)
                             .trim_end_matches('/')
                             .split('/')
                             .filter(|v| !v.is_empty())
@@ -174,22 +176,6 @@ impl Workspace {
                     }
                 };
                 s.navigate(side, next, cx);
-                Ok(())
-            },
-        );
-    }
-
-    pub(super) fn filter(&self, side: usize, w: &mut Window, cx: &mut Context<Self>) {
-        Self::prompt(
-            "Filter this folder",
-            "Name contains",
-            &self.panes[side].filter,
-            "Apply",
-            w,
-            cx,
-            move |s, value, cx| {
-                s.panes[side].filter = value;
-                s.reload(side, cx);
                 Ok(())
             },
         );

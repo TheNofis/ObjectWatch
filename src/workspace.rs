@@ -6,6 +6,7 @@ mod dialogs;
 mod lifecycle;
 mod properties;
 mod queue;
+mod search;
 mod sync;
 mod tabs;
 mod tray;
@@ -259,6 +260,16 @@ impl Workspace {
     }
 
     fn navigate(&mut self, side: usize, location: Location, cx: &mut Context<Self>) {
+        self.open_at(side, location, None, cx)
+    }
+
+    fn open_at(
+        &mut self,
+        side: usize,
+        location: Location,
+        selected: Option<Entry>,
+        cx: &mut Context<Self>,
+    ) {
         let pane = &mut self.panes[side];
         pane.connecting += 1;
         if let Some(prev) = pane.location.take()
@@ -274,16 +285,19 @@ impl Workspace {
         pane.filter.clear();
         pane.scroll = UniformListScrollHandle::new();
         self.active = side;
-        self.reload(side, cx);
+        self.load_rows(side, selected.into_iter().collect(), cx);
     }
 
     fn reload(&mut self, side: usize, cx: &mut Context<Self>) {
+        self.load_rows(side, self.panes[side].selection(), cx)
+    }
+
+    fn load_rows(&mut self, side: usize, keep: Vec<Entry>, cx: &mut Context<Self>) {
         let pane = &mut self.panes[side];
         let Some(location) = pane.location.clone() else {
             return;
         };
         let request = uuid::Uuid::new_v4();
-        let keep = pane.selection();
         pane.revision = request;
         pane.loading = Some(request);
         pane.stale = false;
@@ -324,6 +338,9 @@ impl Workspace {
                         }
                         pane.rows = rows;
                         pane.sort(keep);
+                        if let Some(row) = pane.anchor {
+                            pane.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                        }
                     }
                     Err(e) => pane.error = Some(error_message(&e)),
                 }
