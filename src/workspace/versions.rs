@@ -20,7 +20,7 @@ impl Workspace {
                 let current = status.as_ref().map_or("Off", |v| v.as_str());
                 Self::confirm(
                     format!("Versioning · {current}"),
-                    format!("{} on {}\n\n{message}", t.uri(), t.remote.profile.name),
+                    (message, format!("{} on {}", t.uri(), t.remote.profile.name)),
                     action,
                     enabled,
                     w,
@@ -278,9 +278,12 @@ impl Workspace {
         };
         Self::confirm(
             title,
-            format!(
-                "{} / {}/{}\n{}\n{}\n\n{warning}",
-                t.remote.profile.name, t.bucket, r.key, r.modified, r.id
+            (
+                warning,
+                format!(
+                    "{} / {}/{}\n{}\n{}",
+                    t.remote.profile.name, t.bucket, r.key, r.modified, r.id
+                ),
             ),
             action,
             !restore,

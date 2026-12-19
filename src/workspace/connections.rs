@@ -312,9 +312,9 @@ impl Workspace {
         let p = self.settings.profiles[i].clone();
         Self::confirm(
             "Remove connection?",
-            format!(
-                "Forget {}, its saved credentials, transfer history, bookmarks and sync pairs? Remote objects will stay in place.",
-                p.name
+            (
+                "This removes saved credentials, transfer history, bookmarks and sync pairs. Remote objects stay in place.",
+                p.name.clone(),
             ),
             "Remove",
             true,

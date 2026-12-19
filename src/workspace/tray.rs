@@ -102,7 +102,10 @@ impl Workspace {
         w.activate_window();
         Self::confirm(
             "Cancel transfers and quit?",
-            "Incomplete transfers will be stopped. Completed files will be kept.".into(),
+            (
+                "",
+                "Incomplete transfers will be stopped. Completed files will be kept.".into(),
+            ),
             "Cancel transfers and quit",
             true,
             w,

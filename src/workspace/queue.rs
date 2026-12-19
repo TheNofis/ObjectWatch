@@ -240,9 +240,10 @@ impl Workspace {
                 .unwrap()
                 .describe();
             Self::confirm(
-                "Move selected files?",
-                format!(
-                    "Move {count} to {dest}? Each source file will be deleted after copying. Empty folders are removed when the whole move succeeds."
+                format!("Move {count}?"),
+                (
+                    "Each source file will be deleted after copying. Empty folders are removed when the whole move succeeds.",
+                    format!("To  {dest}"),
                 ),
                 "Move",
                 true,
@@ -437,7 +438,7 @@ impl Workspace {
             }
             Status::Failed(e) => Self::confirm(
                 "Transfer failed",
-                format!("{message}\n\n{e}"),
+                ("", format!("{message}\n\n{e}")),
                 "Retry",
                 false,
                 w,

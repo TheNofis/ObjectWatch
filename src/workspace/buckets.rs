@@ -26,7 +26,10 @@ impl Workspace {
         w.close_dialog(cx);
         Self::confirm(
             format!("{action}?"),
-            format!("{} · {}\n\n{warning}", t.remote.profile.name, t.uri()),
+            (
+                "",
+                format!("{warning}\n\n{} · {}", t.remote.profile.name, t.uri()),
+            ),
             action,
             true,
             w,

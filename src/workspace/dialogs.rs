@@ -44,7 +44,7 @@ pub(super) fn check(id: &'static str, label: &'static str, flag: &Rc<Cell<bool>>
 impl Workspace {
     pub(super) fn confirm(
         title: impl Into<SharedString>,
-        message: String,
+        (warning, details): (impl Into<SharedString>, String),
         accept: &'static str,
         danger: bool,
         w: &mut Window,
@@ -53,19 +53,28 @@ impl Workspace {
     ) {
         let weak = cx.weak_entity();
         let title = title.into();
+        let warning = warning.into();
         let on_ok = Rc::new(on_ok);
         w.open_alert_dialog(cx, move |d, w, _| {
             let weak = weak.clone();
             let on_ok = on_ok.clone();
+            let reserved = if warning.is_empty() { 235. } else { 335. };
             d.confirm()
                 .width(px(490.))
                 .title(text(title.clone()).text_ellipsis_middle())
                 .description(
-                    div()
-                        .id("confirmation")
-                        .max_h(w.viewport_size().height - px(235.))
-                        .overflow_y_scroll()
-                        .child(message.clone()),
+                    v_flex()
+                        .gap_3()
+                        .when(!warning.is_empty(), |el| {
+                            el.child(div().child(warning.clone()))
+                        })
+                        .child(
+                            div()
+                                .id("confirmation")
+                                .max_h(w.viewport_size().height - px(reserved))
+                                .overflow_y_scroll()
+                                .child(details.clone()),
+                        ),
                 )
                 .button_props(
                     DialogButtonProps::default()
@@ -312,21 +321,29 @@ impl Workspace {
         if self.deleting.is_some() {
             return self.warn("A deletion is already in progress", cx);
         }
-        let summary = if items.len() == 1 {
-            format!("“{}”", items[0].name)
-        } else {
-            format!("{} selected items", items.len())
+        let unit = match items.as_slice() {
+            [item] => match item.kind {
+                Kind::Bucket => "bucket",
+                Kind::Folder => "folder",
+                Kind::File => "file",
+            },
+            _ => "selected items",
         };
-        let mut message = format!("Delete {summary} from {}?", loc.describe());
+        let title = format!("Delete {} {unit}?", items.len());
+        let mut details = format!("From  {}", loc.describe());
+        if let [item] = items.as_slice() {
+            details.push_str(&format!("\n\n{}", item.name));
+        }
         let recursive =
             matches!(loc, Location::S3(..)) && items.iter().any(|e| e.kind == Kind::Folder);
-        if loc.is_root() {
-            message.push_str(" Only empty buckets can be deleted.");
+        let mut warning = if loc.is_root() {
+            "Only empty buckets can be deleted."
         } else if matches!(loc, Location::Local(_)) {
-            message.push_str(
-                " Local files bypass the trash. Only empty local folders can be deleted.",
-            );
+            "Local files bypass the trash. Only empty local folders can be deleted."
+        } else {
+            "Deleting unversioned objects is permanent."
         }
+        .to_owned();
         self.load_dialog(
             "Checking items to delete…", crate::plan::removals(loc, items),
             move |_, plan, w, cx| {
@@ -335,12 +352,12 @@ impl Workspace {
                     let count = files.clone().count();
                     let size = bytes(files.map(|(_, e)| e.size).sum());
                     let unit = if count == 1 { "file" } else { "files" };
-                    message.push_str(&format!(
-                        " This includes {count} {unit} ({size}) across all subfolders, including items hidden by filters."
+                    warning.push_str(&format!(
+                        " Includes {count} {unit} ({size}) across all subfolders, including items hidden by filters."
                     ));
                 }
                 let plan = Arc::new(plan);
-                Self::confirm("Delete selection?", message, "Delete", true, w, cx, move |s, _, cx| {
+                Self::confirm(title, (warning, details), "Delete", true, w, cx, move |s, _, cx| {
                     if s.deleting.is_some() || s.quitting { return; }
                     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
                     s.deleting = Some(stop.clone());
