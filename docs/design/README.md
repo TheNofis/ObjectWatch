@@ -1,6 +1,8 @@
 # ObjectWatch desktop concepts
 
-Draft for discussion. These 1440 × 900 studies use sample data. They show alternative layouts for the [product brief](../../PRODUCT.md). No connection is required to view them.
+**Transfers** is the selected design for the [desktop client](../../PRODUCT.md). Keep both locations and the expanded transfer queue visible together. The other studies are alternatives considered during planning. All four use sample data.
+
+![Selected ObjectWatch workspace](transfers.png)
 
 | Study | Main task | Trade-off |
 | --- | --- | --- |
@@ -20,5 +22,5 @@ Draft for discussion. These 1440 × 900 studies use sample data. They show alter
 
 ## Decisions still open
 
-- Which layout should open by default and which locations should it restore?
+- Which locations should each pane restore at startup?
 - Should sync run manually, automatically or both? How should a background job handle conflicts?
