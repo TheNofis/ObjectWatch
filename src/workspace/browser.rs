@@ -124,13 +124,13 @@ impl Workspace {
                             .when(online, |el| {
                                 el.child(icon(I::Check).text_color(rgb(0x7ed4b5)).size(px(14.)))
                             })
-                            .on_click(cx.listener(move |s, _, _, cx| {
+                            .on_click(cx.listener(move |s, _, w, cx| {
                                 let target = if s.panes[1].location.is_none() {
                                     1
                                 } else {
                                     s.active
                                 };
-                                s.open_profile(profile.clone(), target, None, cx)
+                                s.open_profile(profile.clone(), target, None, w, cx)
                             })),
                     )
                     .child(
@@ -144,7 +144,10 @@ impl Workspace {
                 for (j, b) in buckets.iter().take(10).enumerate() {
                     let remote = remote.clone();
                     let b = b.clone();
-                    let active=self.panes.iter().any(|pane|matches!(&pane.location,Some(Location::S3(r,bucket,_)) if r.profile.id==p.id && bucket==&b));
+                    let active = self.panes.iter().any(|pane| {
+                        matches!(&pane.location, Some(Location::S3(r, bucket, _))
+                            if r.profile.id==p.id && bucket==&b)
+                    });
                     list = list.child(
                         side_item(
                             SharedString::from(format!("bucket-{i}-{j}")),
@@ -198,7 +201,7 @@ impl Workspace {
                         side_item(("mark", i), I::Folder, label, false)
                             .flex_1()
                             .min_w_0()
-                            .on_click(cx.listener(move |s, _, _, cx| s.visit(mark.clone(), cx))),
+                            .on_click(cx.listener(move |s, _, w, cx| s.visit(mark.clone(), w, cx))),
                     )
                     .child(
                         tool(("unmark", i), I::X, "Remove bookmark").on_click(cx.listener(
@@ -243,7 +246,7 @@ impl Workspace {
         }
     }
 
-    fn visit(&mut self, mark: Bookmark, cx: &mut Context<Self>) {
+    fn visit(&mut self, mark: Bookmark, w: &mut Window, cx: &mut Context<Self>) {
         match mark {
             Bookmark::Local(p) => self.navigate(self.active, Location::Local(p), cx),
             Bookmark::Remote {
@@ -252,7 +255,7 @@ impl Workspace {
                 prefix,
             } => {
                 if let Some(p) = self.settings.profiles.iter().find(|p| p.id == profile) {
-                    self.open_profile(p.clone(), self.active, Some((bucket, prefix)), cx);
+                    self.open_profile(p.clone(), self.active, Some((bucket, prefix)), w, cx);
                 }
             }
         }

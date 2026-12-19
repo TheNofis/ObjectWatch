@@ -1,5 +1,6 @@
 use gpui_kit_assets::IconName as I;
 mod browser;
+mod connections;
 mod dialogs;
 mod properties;
 mod queue;
@@ -92,6 +93,7 @@ struct Pane {
     scroll: UniformListScrollHandle,
     loading: bool,
     generation: u64,
+    connecting: u64,
     error: Option<String>,
 }
 
@@ -221,6 +223,7 @@ impl Workspace {
 
     fn navigate(&mut self, side: usize, location: Location, cx: &mut Context<Self>) {
         let pane = &mut self.panes[side];
+        pane.connecting += 1;
         if let Some(prev) = pane.location.take()
             && prev.bookmark() != location.bookmark()
         {

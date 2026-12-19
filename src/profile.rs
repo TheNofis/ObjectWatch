@@ -36,6 +36,8 @@ pub struct Profile {
     pub path_style: bool,
     pub aws_profile: String,
     pub stored_key: bool,
+    #[serde(default)]
+    pub ask_for_keys: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -60,8 +62,13 @@ impl Settings {
         }
         let settings: Self = serde_json::from_slice(&fs::read(&path)?)
             .with_context(|| format!("Cannot read {}", path.display()))?;
+        let mut ids = std::collections::HashSet::new();
         for profile in &settings.profiles {
             profile.validate()?;
+            ensure!(
+                !profile.id.is_empty() && ids.insert(&profile.id),
+                "Missing or duplicate connection ID"
+            );
         }
         Ok(settings)
     }
@@ -113,7 +120,8 @@ impl Profile {
             );
         }
         ensure!(
-            !self.stored_key || self.aws_profile.is_empty(),
+            !(self.stored_key && self.ask_for_keys)
+                && (!(self.stored_key || self.ask_for_keys) || self.aws_profile.is_empty()),
             "Choose either access keys or an AWS profile"
         );
         Ok(())
@@ -150,8 +158,15 @@ impl Profile {
                 !self.stored_key,
                 "Access keys are missing from the system keychain"
             );
+            ensure!(!self.ask_for_keys, "Enter the access keys for this session");
             if !self.aws_profile.is_empty() {
-                config = config.profile_name(&self.aws_profile);
+                // A named connection must not inherit unrelated environment credentials.
+                let credentials = aws_config::profile::ProfileFileCredentialsProvider::builder()
+                    .profile_name(&self.aws_profile)
+                    .build();
+                config = config
+                    .profile_name(&self.aws_profile)
+                    .credentials_provider(credentials);
             }
         }
         let shared = config.load().await;
@@ -190,5 +205,73 @@ mod tests {
             p.endpoint = url.into();
             p.validate().unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn named_profile_wins_over_environment() -> Result<()> {
+        // Keep the AWS environment private to a child process even when tests run in parallel.
+        if std::env::var_os("OBJECTWATCH_PROFILE_FIXTURE").is_none() {
+            let tmp = tempfile::tempdir()?;
+            let credentials = tmp.path().join("credentials");
+            fs::write(
+                &credentials,
+                "[spec]\naws_access_key_id = PROFILE_TEST\naws_secret_access_key = dummy\n",
+            )?;
+            let result = std::process::Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "profile::tests::named_profile_wins_over_environment",
+                ])
+                .env("OBJECTWATCH_PROFILE_FIXTURE", "1")
+                .env("AWS_CONFIG_FILE", tmp.path().join("config"))
+                .env("AWS_SHARED_CREDENTIALS_FILE", credentials)
+                .env("AWS_ACCESS_KEY_ID", "ENV_TEST")
+                .env("AWS_SECRET_ACCESS_KEY", "dummy")
+                .env("AWS_EC2_METADATA_DISABLED", "true")
+                .output()?;
+            ensure!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stdout)
+            );
+            return Ok(());
+        }
+        let profile = Profile {
+            name: "Profile".into(),
+            aws_profile: "spec".into(),
+            region: "us-east-1".into(),
+            endpoint: "http://127.0.0.1:19856".into(),
+            path_style: true,
+            ..Profile::default()
+        };
+        let client = profile.connect(None).await?;
+        let remote = std::sync::Arc::new(crate::storage::Remote { client, profile });
+        let loc = crate::storage::Location::S3(remote, "sample".into(), String::new());
+        assert!(
+            loc.link("file", 30)
+                .await?
+                .contains("X-Amz-Credential=PROFILE_TEST")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn session_profiles_require_keys_after_restart() -> Result<()> {
+        let p = Profile {
+            name: "Session".into(),
+            ask_for_keys: true,
+            ..Profile::default()
+        };
+        let json = serde_json::to_string(&p)?;
+        let saved: Profile = serde_json::from_str(&json)?;
+        assert!(saved.connect(None).await.is_err());
+        Ok(())
+    }
+    #[test]
+    fn original_profile_keeps_its_authentication_method() -> Result<()> {
+        let json = r#"{"id":"id","name":"Old","endpoint":"","region":"","bucket":"","path_style":false,"aws_profile":"","stored_key":true}"#;
+        let p: Profile = serde_json::from_str(json)?;
+        assert!(p.stored_key && !p.ask_for_keys);
+        Ok(())
     }
 }
