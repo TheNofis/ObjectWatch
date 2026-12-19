@@ -1,0 +1,89 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: macos-15
+            platform: macos-arm64
+          - os: windows-2025
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libwayland-dev libssl-dev
+      - if: runner.os == 'macOS'
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain && rustc --version
+      - if: runner.os == 'Linux'
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked --no-default-features --lib
+      - if: github.ref_type != 'tag'
+        run: cargo test --locked
+      - name: Test and package release
+        if: github.ref_type == 'tag'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          cargo test --locked --release
+          cargo build --locked --release
+          name="objectwatch-$GITHUB_REF_NAME-$PLATFORM"
+          mkdir dist
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a "dist/$name.zip" ./target/release/objectwatch.exe
+          else
+            tar -czf "dist/$name.tar.gz" -C target/release objectwatch
+          fi
+      - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum *.tar.gz *.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" *.tar.gz *.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "ObjectWatch $GITHUB_REF_NAME"
