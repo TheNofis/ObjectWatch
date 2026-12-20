@@ -59,6 +59,9 @@ jobs:
           name="objectwatch-$GITHUB_REF_NAME-$PLATFORM"
           mkdir dist
           if [[ "$RUNNER_OS" == Windows ]]; then
+            llvm-readobj --file-headers --coff-resources target/release/objectwatch.exe > target/windows-pe.txt
+            grep -F 'Subsystem: IMAGE_SUBSYSTEM_WINDOWS_GUI' target/windows-pe.txt
+            sed -n '/Type: GROUP_ICON/,/Name:/p' target/windows-pe.txt | grep -F 'Name: (ID 1)'
             7z a "dist/$name.zip" ./target/release/objectwatch.exe
           else
             tar -czf "dist/$name.tar.gz" -C target/release objectwatch
