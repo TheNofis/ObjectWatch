@@ -18,7 +18,12 @@ aws-config = "1"
 aws-sdk-s3 = "1"
 dirs = "7"
 gpui = { version = "0.3", optional = true }
-gpui-component = { version = "1", optional = true }
+gpui-component = { version = "1", optional = true, features = [
+    "tree-sitter", "tree-sitter-bash", "tree-sitter-css", "tree-sitter-html",
+    "tree-sitter-javascript", "tree-sitter-markdown", "tree-sitter-python",
+    "tree-sitter-rust", "tree-sitter-sql", "tree-sitter-toml",
+    "tree-sitter-typescript", "tree-sitter-yaml",
+] }
 gpui-kit-assets = { version = "1", optional = true }
 gpui_platform = { version = "0.3", features = ["wayland", "x11"], optional = true }
 jiff = "1"

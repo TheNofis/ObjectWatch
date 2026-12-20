@@ -1,5 +1,23 @@
 use super::*;
 
+pub(in crate::workspace) fn local_path(dir: &std::path::Path) -> String {
+    dirs::home_dir()
+        .and_then(|h| dir.strip_prefix(h).ok())
+        .map(|p| {
+            if p.as_os_str().is_empty() {
+                "Home".into()
+            } else {
+                format!(
+                    "Home / {}",
+                    p.display()
+                        .to_string()
+                        .replace(std::path::MAIN_SEPARATOR, " / ")
+                )
+            }
+        })
+        .unwrap_or_else(|| dir.display().to_string())
+}
+
 impl Workspace {
     pub(super) fn path_bar(&self, side: usize, cx: &Context<Self>) -> (Div, String) {
         let pane = &self.panes[side];
@@ -32,22 +50,7 @@ impl Workspace {
             let (symbol, label) = match loc {
                 Location::Local(dir) => {
                     footer_info = "Local".into();
-                    let name = dirs::home_dir()
-                        .and_then(|h| dir.strip_prefix(h).ok())
-                        .map(|p| {
-                            if p.as_os_str().is_empty() {
-                                "Home".into()
-                            } else {
-                                format!(
-                                    "Home / {}",
-                                    p.display()
-                                        .to_string()
-                                        .replace(std::path::MAIN_SEPARATOR, " / ")
-                                )
-                            }
-                        })
-                        .unwrap_or_else(|| dir.display().to_string());
-                    (I::HardDrive, name)
+                    (I::HardDrive, local_path(dir))
                 }
                 Location::Files(server, dir) => {
                     let settings = server.settings();

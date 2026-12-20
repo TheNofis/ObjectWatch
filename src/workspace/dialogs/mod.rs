@@ -145,6 +145,7 @@ impl Workspace {
 
     pub(super) fn actions(&self, w: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.weak_entity();
+        let editing = self.panes[self.active].editor.is_some();
         w.open_dialog(cx, move |d, _, _| {
             let mut list = v_flex().gap_1();
             for action in [
@@ -159,6 +160,18 @@ impl Workspace {
                 "Settings",
                 "Quit",
             ] {
+                if editing
+                    && matches!(
+                        action,
+                        "Copy to other pane"
+                            | "Move to other pane"
+                            | "Rename"
+                            | "Share link"
+                            | "Delete"
+                    )
+                {
+                    continue;
+                }
                 let weak = weak.clone();
                 list = list.child(Button::new(action).label(action).ghost().on_click(
                     move |_, w, cx| {

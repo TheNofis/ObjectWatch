@@ -98,11 +98,11 @@ impl Workspace {
             cx.notify();
             return false;
         }
-        true
+        !self.confirm_editor_quit(w, cx)
     }
 
     pub(super) fn quit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.writes_pending(w, cx) {
+        if self.writes_pending(w, cx) || self.confirm_editor_quit(w, cx) {
             return;
         }
         if self.transfers.active() == 0 {

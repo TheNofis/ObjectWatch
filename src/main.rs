@@ -16,6 +16,12 @@ fn main() -> anyhow::Result<()> {
             gpui_component::init(cx);
             // Let the file list handle Tab before the root advances keyboard focus.
             cx.bind_keys([KeyBinding::new("tab", NoAction, Some("FilePanes"))]);
+            #[cfg(not(target_os = "macos"))]
+            cx.bind_keys([KeyBinding::new(
+                "ctrl-shift-z",
+                gpui_component::input::Redo,
+                Some("Input"),
+            )]);
             gpui_component::set_locale("en");
             Theme::change(ThemeMode::Dark, None, cx);
             Theme::update(cx, |theme| {
@@ -40,6 +46,10 @@ fn main() -> anyhow::Result<()> {
                 colors.muted_foreground = rgb(workspace::SUB).into();
                 colors.tab_foreground = colors.muted_foreground;
                 colors.tab_active_foreground = colors.primary;
+                let editor = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
+                editor.editor_background = Some(colors.background);
+                editor.editor_gutter_background = Some(rgb(0x191b1f).into());
+                editor.editor_active_line = Some(rgb(0x24282e).into());
             });
             let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
             cx.open_window(

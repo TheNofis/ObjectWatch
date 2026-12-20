@@ -24,7 +24,7 @@ impl Workspace {
     }
 
     pub(super) fn connection_side(&self) -> usize {
-        if self.panes[1].location.is_none() {
+        if self.panes[1].location.is_none() && self.panes[1].editor.is_none() {
             1
         } else {
             self.active

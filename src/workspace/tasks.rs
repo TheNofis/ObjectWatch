@@ -38,15 +38,9 @@ impl Workspace {
         done: impl FnOnce(&mut Self, Result<()>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.transfers.closing() {
+        let Some(id) = self.begin_write(profile, cx) else {
             return false;
-        }
-        if !self.is_current(profile) {
-            self.warn("Connection changed. Open the location again", cx);
-            return false;
-        }
-        let id = uuid::Uuid::new_v4();
-        self.writes.insert(id, profile.map(|p| p.id.clone()));
+        };
         self.task(
             future,
             move |s, result, cx| {
@@ -56,6 +50,23 @@ impl Workspace {
             cx,
         );
         true
+    }
+
+    pub(super) fn begin_write(
+        &mut self,
+        profile: Option<&Profile>,
+        cx: &mut Context<Self>,
+    ) -> Option<uuid::Uuid> {
+        if self.transfers.closing() {
+            return None;
+        }
+        if !self.is_current(profile) {
+            self.warn("Connection changed. Open the location again", cx);
+            return None;
+        }
+        let id = uuid::Uuid::new_v4();
+        self.writes.insert(id, profile.map(|p| p.id.clone()));
+        Some(id)
     }
 
     pub(super) fn error(&mut self, e: impl Into<anyhow::Error>, cx: &mut Context<Self>) {
@@ -95,15 +106,10 @@ impl Workspace {
     ) {
         self.notice = Some((label.into(), false));
         cx.notify();
-        let task = tokio::spawn(future);
         let ticket = uuid::Uuid::new_v4();
-        self.dialog = Some(PendingRead {
-            ticket,
-            task: task.abort_handle(),
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = task.await.unwrap_or_else(|e| Err(e.into()));
-            let _ = this.update_in(cx, |s, w, cx| {
+        let task = self.window_task(
+            future,
+            move |s, result, w, cx| {
                 if s.dialog.as_ref().is_none_or(|r| r.ticket != ticket) {
                     return;
                 }
@@ -115,10 +121,31 @@ impl Workspace {
                     Ok(value) => show(s, value, w, cx),
                     Err(e) => s.error(e, cx),
                 }
+            },
+            w,
+            cx,
+        );
+        self.dialog = Some(PendingRead { ticket, task });
+    }
+
+    pub(super) fn window_task<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = Result<T>> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<T>, &mut Window, &mut Context<Self>) + 'static,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> tokio::task::AbortHandle {
+        let task = tokio::spawn(future);
+        let handle = task.abort_handle();
+        cx.spawn_in(w, async move |this, cx| {
+            let result = task.await.unwrap_or_else(|e| Err(e.into()));
+            let _ = this.update_in(cx, |s, w, cx| {
+                done(s, result, w, cx);
                 cx.notify();
             });
         })
         .detach();
+        handle
     }
 
     pub(super) fn refresh_result(&mut self, result: Result<()>, cx: &mut Context<Self>) {

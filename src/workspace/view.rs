@@ -104,6 +104,10 @@ impl Workspace {
                     .child(
                         Button::new("sync")
                             .ghost()
+                            .disabled(
+                                self.comparing.is_none()
+                                    && (source.editor.is_some() || dest.editor.is_some()),
+                            )
                             .icon(if self.comparing.is_some() {
                                 I::X
                             } else {

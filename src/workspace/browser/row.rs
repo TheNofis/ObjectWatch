@@ -109,7 +109,7 @@ impl Workspace {
             )
             .context_menu(move |mut menu, _, _| {
                 for action in [
-                    "Open",
+                    if kind == Kind::File { "Edit" } else { "Open" },
                     "Open in new tab",
                     "Copy to other pane",
                     "Move to other pane",
@@ -135,7 +135,7 @@ impl Workspace {
                             }
                             s.active = side;
                             match action {
-                                "Open" => s.enter(side, index, w, cx),
+                                "Open" | "Edit" => s.enter(side, index, w, cx),
                                 "Open in new tab" => {
                                     let pane = &s.panes[side];
                                     if let (Some(loc), Some(item)) =

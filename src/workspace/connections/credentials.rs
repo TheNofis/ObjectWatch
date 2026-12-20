@@ -11,6 +11,14 @@ impl Workspace {
             !self.transfers.using_profile(id),
             "Finish or cancel this connection’s transfers before changing it"
         );
+        ensure!(
+            !self.panes.iter().flat_map(|tabs| &tabs.pages).any(|p| {
+                p.editor
+                    .as_ref()
+                    .is_some_and(|doc| doc.location.profile_id() == Some(id))
+            }),
+            "Close this connection’s editor tabs before changing it"
+        );
         Ok(())
     }
 

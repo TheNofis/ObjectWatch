@@ -2,6 +2,7 @@
 mod browser;
 mod connections;
 mod dialogs;
+mod editor;
 mod pane;
 mod properties;
 mod queue;

@@ -59,7 +59,7 @@ impl Workspace {
             return;
         };
         if entry.kind == Kind::File {
-            self.details(window, cx);
+            self.edit_file(side, row, window, cx);
         } else {
             match location.child(&entry.name) {
                 Ok(child) => self.navigate(side, child, cx),
@@ -81,15 +81,14 @@ impl Workspace {
         let modifiers = key.modifiers;
         let pane = &mut self.panes[side];
         match key.key.as_str() {
-            "a" if modifiers.secondary(cx) => pane.selected = (0..pane.rows.len()).collect(),
-            "r" if modifiers.secondary(cx) => self.reload(side, cx),
-            "f" if modifiers.secondary(cx) => self.filter(side, window, cx),
-            "l" if modifiers.secondary(cx) => self.address(side, window, cx),
             "b" if modifiers.secondary(cx) => self.sidebar = !self.sidebar,
-            "n" if modifiers.secondary(cx) => self.create(window, cx),
             "t" if modifiers.secondary(cx) => {
-                let current = pane.location.clone();
-                self.new_tab(side, current, cx)
+                let current = pane
+                    .location
+                    .clone()
+                    .or_else(|| pane.editor.as_ref().map(|d| d.location.clone()));
+                self.new_tab(side, current, cx);
+                self.focus.focus(window, cx)
             }
             "w" if modifiers.secondary(cx) => {
                 let i = pane.index;
@@ -100,7 +99,23 @@ impl Workspace {
                 let i = (pane.index + if modifiers.shift { n - 1 } else { 1 }) % n;
                 self.select_tab(side, i, false, window, cx);
             }
-            "tab" if self.focus.is_focused(window) => self.active = 1 - side,
+            "s" if modifiers.secondary(cx) && pane.editor.is_some() => {
+                self.save_editor(side, editor::AfterSave::Stay, window, cx)
+            }
+            "r" if modifiers.secondary(cx) && pane.editor.is_some() => {
+                self.reload_editor(side, window, cx)
+            }
+            "f3" => self.details(window, cx),
+            _ if pane.editor.is_some() => return,
+            "a" if modifiers.secondary(cx) => pane.selected = (0..pane.rows.len()).collect(),
+            "r" if modifiers.secondary(cx) => self.reload(side, cx),
+            "f" if modifiers.secondary(cx) => self.filter(side, window, cx),
+            "l" if modifiers.secondary(cx) => self.address(side, window, cx),
+            "n" if modifiers.secondary(cx) => self.create(window, cx),
+            "tab" if self.focus.is_focused(window) => {
+                self.active = 1 - side;
+                self.focus_tab(self.active, window, cx);
+            }
             "backspace" => self.up(side, cx),
             "escape" => {
                 pane.selected.clear();
@@ -128,7 +143,13 @@ impl Workspace {
                 let row = *pane.selected.first().unwrap();
                 self.enter(side, row, window, cx)
             }
-            "f3" => self.details(window, cx),
+            "f4" => {
+                if pane.selected.len() != 1 {
+                    return self.warn("Select one file to edit", cx);
+                }
+                let row = *pane.selected.first().unwrap();
+                self.edit_file(side, row, window, cx)
+            }
             "f2" => self.rename(window, cx),
             "f5" => self.copy_selection(false, window, cx),
             "f6" => self.copy_selection(true, window, cx),

@@ -32,8 +32,23 @@ impl DerefMut for Tabs {
 }
 
 impl Tabs {
+    pub(super) fn editor_index(&self, location: &Location, name: &str) -> Option<usize> {
+        let folder = location.bookmark();
+        self.pages.iter().position(|page| {
+            page.editor
+                .as_ref()
+                .is_some_and(|doc| doc.item.name == name && doc.location.bookmark() == folder)
+        })
+    }
+
     fn close(&mut self, index: usize) {
-        if self.pages.len() == 1 || index >= self.pages.len() {
+        if index >= self.pages.len() {
+            return;
+        }
+        if self.pages.len() == 1 {
+            if self.pages[index].editor.is_some() {
+                self.pages[index] = Pane::default();
+            }
             return;
         }
         self.pages.remove(index);
@@ -45,6 +60,9 @@ impl Tabs {
 
 impl Pane {
     pub(super) fn label(&self) -> String {
+        if let Some(doc) = &self.editor {
+            return doc.item.name.clone();
+        }
         match &self.location {
             None => "New tab".into(),
             Some(Location::Local(p)) if dirs::home_dir().as_ref() == Some(p) => "Home".into(),
@@ -104,10 +122,13 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let tabs = &mut self.panes[side];
-        if index >= tabs.pages.len() {
+        if index >= self.panes[side].pages.len() {
             return;
         }
+        if close && self.confirm_editor_close(side, index, false, w, cx) {
+            return;
+        }
+        let tabs = &mut self.panes[side];
         if close {
             tabs.close(index)
         } else {
@@ -115,8 +136,8 @@ impl Workspace {
         }
         tabs.connecting += 1;
         self.active = side;
-        self.focus.focus(w, cx);
-        if tabs.stale {
+        self.focus_tab(side, w, cx);
+        if self.panes[side].stale {
             self.reload(side, cx)
         }
         cx.notify()
@@ -139,7 +160,24 @@ impl Workspace {
                 .map(Location::describe)
                 .unwrap_or_else(|| label.clone());
             let mut tab = Tab::new().label(label).aria_label(name);
-            if tabs.pages.len() > 1 {
+            if let Some(doc) = &pane.editor {
+                let mut title = doc.path();
+                if doc.dirty {
+                    title.push_str(" · Modified");
+                    tab = tab.prefix(
+                        div()
+                            .size(px(14.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().size(px(7.)).rounded_full().bg(rgb(AMBER))),
+                    );
+                } else {
+                    tab = tab.prefix(browser::file_icon(&doc.item).size(px(14.)));
+                }
+                tab = tab.aria_label(title);
+            }
+            if tabs.pages.len() > 1 || pane.editor.is_some() {
                 let key = if side == 0 {
                     "close-left"
                 } else {
@@ -160,7 +198,36 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Location, Pane, Tabs};
+    use super::{Entry, Kind, Location, Pane, Tabs, editor::Document};
+
+    #[test]
+    fn editor_tabs_follow_the_file_path_and_can_close_after_their_folder() {
+        let mut tabs = Tabs::default();
+        let folder = Location::Local("project".into());
+        let item = Entry {
+            kind: Kind::File,
+            ..Entry::folder("main.rs")
+        };
+        tabs.pages.push(Pane {
+            editor: Some(Box::new(Document::new(folder.clone(), item))),
+            ..Pane::default()
+        });
+        tabs.index = 1;
+        assert_eq!(tabs.label(), "main.rs");
+        assert!(tabs.location.is_none());
+        assert_eq!(tabs.editor_index(&folder, "main.rs"), Some(1));
+        assert_eq!(tabs.editor_index(&folder, "lib.rs"), None);
+        assert_eq!(
+            tabs.editor_index(&Location::Local("other".into()), "main.rs"),
+            None
+        );
+        tabs.close(0);
+        assert_eq!(tabs.label(), "main.rs");
+        tabs.close(0);
+        assert_eq!(tabs.label(), "New tab");
+        assert!(tabs.editor.is_none());
+    }
+
     #[test]
     fn destination_label_follows_the_selected_tab() {
         let mut tabs = Tabs::default();

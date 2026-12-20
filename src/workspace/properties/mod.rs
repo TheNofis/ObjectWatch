@@ -62,6 +62,9 @@ impl Workspace {
 
     pub(super) fn details(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let pane = &self.panes[self.active];
+        if let Some(doc) = &pane.editor {
+            return Self::item_details(doc.location.clone(), doc.item.clone(), w, cx);
+        }
         let Some(loc) = pane.location.clone() else {
             return;
         };
@@ -76,6 +79,10 @@ impl Workspace {
         if item.kind == Kind::Bucket {
             return self.bucket_settings(self.active, w, cx);
         }
+        Self::item_details(loc, item, w, cx);
+    }
+
+    pub(super) fn item_details(loc: Location, item: Entry, w: &mut Window, cx: &mut Context<Self>) {
         let mut desc = loc.describe();
         let mut target = loc.object(&item.name).ok();
         if item.kind == Kind::Folder
@@ -85,6 +92,9 @@ impl Workspace {
         }
         if item.kind == Kind::File {
             desc.push_str(&format!("\n{} bytes", item.size));
+            if item.size > objectwatch::storage::EDIT_LIMIT {
+                desc.push_str("   ·   Editing is limited to 5 MiB");
+            }
         }
         if let Some(t) = item.modified {
             desc.push_str(&format!(

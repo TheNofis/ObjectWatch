@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Pane {
+    pub(super) editor: Option<Box<editor::Document>>,
     pub(super) location: Option<Location>,
     pub(super) back: Vec<Location>,
     pub(super) rows: Vec<Entry>,
@@ -94,6 +95,9 @@ impl Workspace {
         selected: Option<Entry>,
         cx: &mut Context<Self>,
     ) {
+        if self.panes[side].editor.is_some() {
+            self.new_tab(side, None, cx);
+        }
         let pane = &mut self.panes[side];
         pane.connecting += 1;
         if let Some(prev) = pane.location.take()
@@ -178,11 +182,21 @@ impl Workspace {
     }
 
     pub(super) fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        self.refresh_folders(|_| true, cx);
+    }
+
+    pub(super) fn refresh_folders(
+        &mut self,
+        matches: impl Fn(&Location) -> bool,
+        cx: &mut Context<Self>,
+    ) {
         for side in 0..2 {
             for tab in &mut self.panes[side].pages {
-                tab.stale = tab.location.is_some();
+                tab.stale |= tab.location.as_ref().is_some_and(&matches);
             }
-            self.reload(side, cx)
+            if self.panes[side].stale {
+                self.reload(side, cx);
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
 mod input;
-mod path;
+pub(super) mod path;
 mod row;
 mod sidebar;
 
@@ -187,6 +187,28 @@ impl Workspace {
 
     pub(super) fn pane(&self, side: usize, compact: bool, cx: &Context<Self>) -> impl IntoElement {
         let pane = &self.panes[side];
+        let shell = v_flex()
+            .id(("pane", side))
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .when(side == 0, |el| el.border_r_1().border_color(rgb(LINE)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |s, _, _, cx| {
+                    s.active = side;
+                    cx.notify()
+                }),
+            )
+            .when(
+                self.panes
+                    .iter()
+                    .any(|tabs| tabs.pages.len() > 1 || tabs.editor.is_some()),
+                |el| el.child(self.tab_bar(side, cx)),
+            );
+        if let Some(doc) = &pane.editor {
+            return shell.child(self.editor_view(side, doc, compact, cx));
+        }
         let count = pane.rows.len();
         let loc = pane.location.as_ref();
         let active = self.active == side;
@@ -209,19 +231,7 @@ impl Workspace {
         } else {
             self.empty_pane(side, cx).into_any_element()
         };
-        v_flex()
-            .id(("pane", side))
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .when(side == 0, |el| el.border_r_1().border_color(rgb(LINE)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |s, _, _, cx| {
-                    s.active = side;
-                    cx.notify()
-                }),
-            )
+        shell
             .on_drop(cx.listener(move |s, d: &Drag, w, cx| {
                 if side == d.side {
                     return;
@@ -238,9 +248,6 @@ impl Workspace {
             .on_drop(
                 cx.listener(move |s, d: &ExternalPaths, _, cx| s.external(side, d.paths(), cx)),
             )
-            .when(self.panes.iter().any(|tabs| tabs.pages.len() > 1), |el| {
-                el.child(self.tab_bar(side, cx))
-            })
             .child(path)
             .when(!pane.filter.is_empty(), |el| {
                 el.child(
