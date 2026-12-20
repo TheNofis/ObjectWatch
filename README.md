@@ -29,6 +29,7 @@ The binaries are unsigned. Your system may ask you to verify the publisher or bl
 1. Choose **Add connection** and select a protocol. For S3, you can use an existing AWS profile. For SFTP, verify the host fingerprint before trusting the server.
 2. Open the destination in the other pane. **Tab** switches sides. **Ctrl+L** opens the location field.
 3. Press **F5** to copy or **F6** to move. For a folder comparison, choose **Sync folders** and review the proposed changes.
+4. Double-click a UTF-8 file or press **F4** to [edit it in a tab](docs/guide.md#edit-text-files). Press **Ctrl+S** to save back to the original location.
 
 ## Inside ObjectWatch
 

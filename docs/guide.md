@@ -42,6 +42,20 @@ The left pane starts in your home folder. The first connection opens on the righ
 - **Sync.** Choose **Sync folders**, check the direction and use **Reverse** if needed. Comparison reads both trees, ignores view filters and follows the hidden-local-files setting. It can read the entire contents of equal-size objects and incur download costs. New files are selected by default. Review replacements individually. Files found only at the destination stay there. Saved pairs run manually from **Sync jobs**.
 - **Manage transfers.** Up to three jobs run at once. Jobs that would write the same file or overwrite another job’s input wait for each other. Set a per-transfer speed limit in **Settings**. Pause, resume or cancel jobs from the queue. Closing the window during active transfers minimizes it. Finish any pending changes or stop a deletion before quitting. Use the tray or menu bar to show the window, pause all jobs or quit. Queue state and history last for the current process.
 
+## Edit text files
+
+Double-click a file, press **Enter** or **F4**, or choose **Edit** from its context menu. The editor opens beside the folder tab in the same pane. Opening the same file again in that pane returns to its tab. You can switch tabs without losing the selection, undo history or scroll position.
+
+![ObjectWatch on Linux with project.json open for editing and a file list in the other pane](editor.png)
+
+The editor accepts UTF-8 files up to 5 MiB, including empty files. It preserves a UTF-8 byte order mark and LF or CRLF line endings. Larger files open in **Properties**, where **Preview text** reads the first 64 KiB. Binary files also open in **Properties**.
+
+Use the search icon to find text and the wrap icon to fit long lines to the pane. Syntax highlighting follows the filename for JSON, YAML, TOML, JavaScript, TypeScript, Python, Rust, HTML, CSS, SQL, shell scripts and Markdown.
+
+An amber dot and **Modified** mark unsaved changes. **Save** writes to the original local folder, S3 bucket or file server. If a save fails, your changes stay in the tab. Copy any edits you want to keep before choosing **Reload** to read the current file. When closing a modified tab or quitting, choose **Save**, **Discard** or **Cancel** for each file.
+
+Avoid simultaneous edits on file servers. SFTP replacement requires POSIX rename support. FTP and FTPS servers control permissions on newly uploaded files. For S3, saving requires permission to read the tags and write the object, including its tags when present. See [save behavior](development.md#editor-saves) for details.
+
 ## Inspect storage
 
 Press **F3** on a selection or use **Properties**. The information button in an S3 path opens the bucket controls.
@@ -69,10 +83,13 @@ Use Command in place of Ctrl on macOS, except for Ctrl+Tab.
 | Enter, Backspace | Open the selection or go to its parent |
 | Ctrl+A, Shift+arrows, Escape | Select all, extend a range, clear selection |
 | Ctrl+L, Ctrl+R | Enter a location, refresh |
-| Ctrl+F | Filter by name or search an S3 prefix with **Include subfolders** |
+| Ctrl+F | Find in the editor, or filter and search in a folder |
+| Ctrl+S, Ctrl+R in the editor | Save, reload from the original location |
+| Ctrl+Z, Ctrl+Shift+Z in the editor | Undo, redo |
+| Tab, Shift+Tab in the editor | Indent, outdent |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | Open, close or cycle through pane tabs |
 | Ctrl+B | Toggle the sidebar |
-| F2, F3 | Rename or inspect |
+| F2, F3, F4 | Rename, inspect, edit a text file |
 | F5, F6 | Copy or move to the opposite pane |
 | F7 or Ctrl+N, Delete | Create a folder or bucket, delete selected items |
 

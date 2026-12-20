@@ -77,6 +77,13 @@ For MinIO alone, run `OBJECTWATCH_TEST_MINIO=1 cargo test --locked -- --ignored 
 
 To try the client against this server, use the same test keys and `http://127.0.0.1:19857`, select path-style URLs, set region `us-east-1` and turn off keychain storage. Leave **Starting bucket** blank to create a bucket with **New bucket**.
 
+## Editor saves
+
+The [editor](../src/workspace/editor/mod.rs) keeps a [complete snapshot](../src/storage/editor.rs) for each file. Saving runs in the background. Edits made during the write remain marked as modified. Reloading a modified document requires confirmation.
+
+- Local and file server saves compare the original content and file identity before publishing a temporary file. Another process can still change the destination between the check and rename. Replacing a file creates a new file identity. Local permissions and SFTP mode bits are copied. Hard links, ownership, ACLs and extended attributes can differ after replacement.
+- S3 saves use an ETag condition and carry over user metadata, content headers, tags, storage class and server-side encryption settings. A write creates a new version when versioning is enabled. ACLs follow the provider's rules for new uploads. Concurrent metadata-only changes may share the same ETag.
+
 ## Transfer behavior
 
 - A move rechecks each published file before deleting the source. It checks the destination size and the saved file metadata or S3 write ETag. On Unix, local checks include the device and inode. On Linux, moves also sync the destination directory after publishing a file. A failure at this stage needs manual review in **Details**. An interrupted or uncertain write can still require inspecting both locations.
