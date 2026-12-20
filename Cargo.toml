@@ -10,7 +10,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:gpui", "dep:gpui-component", "dep:gpui-kit-assets", "dep:gpui_platform", "dep:tray-icon"]
+desktop = ["dep:embed-resource", "dep:gpui", "dep:gpui-component", "dep:gpui-kit-assets", "dep:gpui_platform", "dep:tray-icon"]
 
 [dependencies]
 anyhow = "1"
@@ -34,6 +34,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util
 tray-icon = { version = "0.27", default-features = false, features = ["ksni"], optional = true }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+embed-resource = { version = "3", optional = true }
 
 [profile.dev]
 debug = 0
