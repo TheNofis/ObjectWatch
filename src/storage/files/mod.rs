@@ -5,7 +5,7 @@ mod sftp;
 
 use super::connection::{FileServer, Session, TIMEOUT};
 use crate::model::{Conflict, Entry, Kind, Protocol, validate_name};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 pub(crate) use session::ServerFile;
 use std::time::SystemTime;
 
@@ -126,12 +126,60 @@ impl FileServer {
         }
     }
 
-    pub(crate) async fn discard(&self, dir: &str, name: &str) -> Result<()> {
+    pub(super) async fn preserve_mode(
+        &self,
+        dir: &str,
+        name: &str,
+        out: &mut ServerFile,
+    ) -> Result<()> {
+        if let ServerFile::Sftp(file) = out {
+            self.command(async |s| {
+                let Session::Sftp(session) = s else {
+                    unreachable!()
+                };
+                let original = session.symlink_metadata(format!("{dir}{name}")).await?;
+                let mode = original
+                    .permissions
+                    .context("Missing SFTP file permissions")?;
+                let mut attrs = russh_sftp::client::fs::Metadata::empty();
+                attrs.permissions = Some(mode & 0o777);
+                file.set_metadata(attrs).await?;
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn upload(
+        &self,
+        dir: &str,
+        name: &str,
+        size: u64,
+        replace: Option<&Entry>,
+        write: impl AsyncFnOnce(ServerFile) -> Result<()>,
+    ) -> Result<Entry> {
+        let temp = format!("ow-{}.part", uuid::Uuid::new_v4());
+        let out = self.open(dir, &temp, true).await?;
+        let result = async {
+            write(out).await?;
+            self.publish(dir, &temp, name, size, replace).await
+        }
+        .await;
+        if let Err(err) = &result
+            && let Err(cleanup) = self.discard(dir, &temp).await
+        {
+            bail!("{err}. Could not clean up {temp}: {cleanup}");
+        }
+        result
+    }
+
+    async fn discard(&self, dir: &str, name: &str) -> Result<()> {
         self.command(async |s| s.remove(&format!("{dir}{name}"), false).await)
             .await
     }
 
-    pub(crate) async fn publish(
+    async fn publish(
         &self,
         dir: &str,
         temp: &str,

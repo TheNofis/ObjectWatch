@@ -1,6 +1,7 @@
 //! Locations share navigation and file operations across all backends.
 mod connection;
 mod delete;
+mod editor;
 mod files;
 mod listing;
 mod local;
@@ -11,6 +12,7 @@ mod settings;
 
 pub use connection::{Connection, UnknownHost};
 pub use delete::{delete, removals};
+pub use editor::{EDIT_LIMIT, TextFile};
 pub(crate) use files::ServerFile;
 pub use listing::SearchPage;
 pub(crate) use local::ensure_directory;

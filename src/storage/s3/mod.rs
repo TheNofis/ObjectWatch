@@ -15,6 +15,7 @@ pub use cors::parse_cors;
 pub use history::{Cursor, Page, Record, RecordKind};
 pub use lifecycle::{Lifecycle, describe as describe_rule};
 pub use tags::Tags;
+pub(crate) use tags::encoded_tags;
 
 use crate::{model::validate_name, storage::Location};
 use anyhow::{Context, Result, ensure};

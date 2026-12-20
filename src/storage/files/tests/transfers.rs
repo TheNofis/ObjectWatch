@@ -169,3 +169,46 @@ async fn publishing_checks_for_newer_files_after_upload() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires tests/file_servers.py"]
+async fn edit_server_file_checks_content_and_cleans_up() -> Result<()> {
+    for protocol in [
+        Protocol::Ftp,
+        Protocol::Ftps,
+        Protocol::ImplicitFtps,
+        Protocol::Sftp,
+    ] {
+        let loc = folder(protocol).await?;
+        let Location::Files(server, dir) = &loc else {
+            unreachable!()
+        };
+        let name = "config.yml";
+        let mut file = server.open(dir, name, true).await?;
+        if let ServerFile::Sftp(handle) = &file {
+            let mut attrs = russh_sftp::client::fs::Metadata::empty();
+            attrs.permissions = Some(0o700);
+            handle.set_metadata(attrs).await?;
+        }
+        file.write_all(b"a: 1").await?;
+        file.finish().await?;
+        let first = loc.read_text(name).await?.unwrap();
+        let second = first.save("a: 2".into()).await?;
+        if protocol == Protocol::Sftp {
+            let file = server.open(dir, name, false).await?;
+            if let ServerFile::Sftp(handle) = &file {
+                assert_eq!(handle.metadata().await?.permissions.unwrap() & 0o777, 0o700);
+            }
+            file.finish().await?;
+        }
+        assert!(first.save("a: 3".into()).await.is_err());
+        assert_eq!(loc.read_text(name).await?.unwrap().text(), "a: 2");
+        second.save(String::new()).await?;
+        assert_eq!(loc.read_text(name).await?.unwrap().text(), "");
+        let entries = loc.list().await?;
+        assert_eq!(entries.len(), 1);
+        loc.remove(&entries[0]).await?;
+        assert!(loc.remove_empty().await?);
+    }
+    Ok(())
+}

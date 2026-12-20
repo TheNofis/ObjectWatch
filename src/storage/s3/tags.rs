@@ -8,6 +8,27 @@ use std::collections::BTreeMap;
 
 pub type Tags = BTreeMap<String, String>;
 
+pub(crate) async fn encoded_tags(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    key: &str,
+    version: Option<String>,
+) -> Result<Option<String>> {
+    let tags = client
+        .get_object_tagging()
+        .bucket(bucket)
+        .key(key)
+        .set_version_id(version)
+        .send()
+        .await?
+        .tag_set;
+    Ok((!tags.is_empty()).then(|| {
+        url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(tags.iter().map(|t| (t.key(), t.value())))
+            .finish()
+    }))
+}
+
 impl Target {
     pub async fn tags(&self) -> Result<Tags> {
         let client = &self.remote.client;

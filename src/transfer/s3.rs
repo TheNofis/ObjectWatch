@@ -4,7 +4,7 @@ use super::{
 };
 use crate::storage::{
     Location,
-    s3::{copy_source, data_request},
+    s3::{copy_source, data_request, encoded_tags},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -13,27 +13,6 @@ use aws_sdk_s3::{
     types::{CompletedMultipartUpload, CompletedPart},
 };
 use std::sync::atomic::Ordering::Relaxed;
-
-async fn encoded_tags(
-    client: &aws_sdk_s3::Client,
-    bucket: &str,
-    key: &str,
-    version: Option<String>,
-) -> Result<Option<String>> {
-    let tags = client
-        .get_object_tagging()
-        .bucket(bucket)
-        .key(key)
-        .set_version_id(version)
-        .send()
-        .await?
-        .tag_set;
-    Ok((!tags.is_empty()).then(|| {
-        url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(tags.iter().map(|t| (t.key(), t.value())))
-            .finish()
-    }))
-}
 
 impl Transfer {
     async fn source_tags(&self, headers: &Headers) -> Result<Option<String>> {

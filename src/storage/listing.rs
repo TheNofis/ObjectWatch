@@ -1,6 +1,7 @@
-use super::Location;
+use super::{Location, s3::checked_etag};
 use crate::model::{Entry, Kind, validate_name};
 use anyhow::{Context, Result, ensure};
+use std::io::ErrorKind;
 
 impl Entry {
     fn object(name: &str, object: &aws_sdk_s3::types::Object) -> Self {
@@ -25,6 +26,56 @@ pub struct SearchPage {
 }
 
 impl Location {
+    pub(crate) async fn file_entry(&self, name: &str) -> Result<Option<Entry>> {
+        validate_name(name)?;
+        let current = match self {
+            Location::Files(server, dir) => server.entry(dir, name).await?,
+            Location::Local(dir) => match tokio::fs::symlink_metadata(dir.join(name)).await {
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                result => {
+                    let meta = result?;
+                    ensure!(meta.is_file(), "Destination is not a regular file");
+                    let entry = Entry::local(name.to_owned(), &meta)?;
+                    ensure!(
+                        entry.modified.is_some(),
+                        "Cannot check destination modification time"
+                    );
+                    Some(entry)
+                }
+            },
+            Location::S3(remote, bucket, prefix) => {
+                match remote
+                    .client
+                    .head_object()
+                    .bucket(bucket)
+                    .key(format!("{prefix}{name}"))
+                    .send()
+                    .await
+                {
+                    Err(e) if e.raw_response().is_some_and(|r| r.status().as_u16() == 404) => None,
+                    result => {
+                        let head = result?;
+                        Some(Entry {
+                            #[cfg(unix)]
+                            file_id: None,
+                            name: name.to_owned(),
+                            kind: Kind::File,
+                            size: head
+                                .content_length()
+                                .context("Missing object size")?
+                                .try_into()?,
+                            modified: head
+                                .last_modified()
+                                .and_then(|v| jiff::Timestamp::from_second(v.secs()).ok()),
+                            etag: Some(checked_etag(head.e_tag())?.to_owned()),
+                        })
+                    }
+                }
+            }
+        };
+        Ok(current)
+    }
+
     pub async fn search(&self, query: &str, mut cursor: Option<String>) -> Result<SearchPage> {
         let Self::S3(remote, bucket, prefix) = self else {
             anyhow::bail!("Choose a remote folder")
