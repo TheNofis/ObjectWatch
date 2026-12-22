@@ -102,15 +102,15 @@ impl Form {
         }
     }
 
-    fn fields(self: &Rc<Self>) -> Div {
+    fn fields(self: &Rc<Self>, colors: Colors) -> Div {
         if let Some(key) = self.challenge.borrow().as_ref() {
-            return self.host_key(key);
+            return self.host_key(colors, key);
         }
         match self.kind() {
-            None => self.s3_fields(),
-            Some(Protocol::Sftp) => self.sftp_fields(),
-            Some(Protocol::Ftp) => self.ftp_fields(),
-            Some(Protocol::Ftps | Protocol::ImplicitFtps) => self.ftps_fields(),
+            None => self.s3_fields(colors),
+            Some(Protocol::Sftp) => self.sftp_fields(colors),
+            Some(Protocol::Ftp) => self.ftp_fields(colors),
+            Some(Protocol::Ftps | Protocol::ImplicitFtps) => self.ftps_fields(colors),
         }
     }
 

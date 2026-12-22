@@ -2,6 +2,7 @@ use super::*;
 
 impl Workspace {
     fn toolbar(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let source = &self.panes[self.active];
         let dest = &self.panes[1 - self.active];
         let label = match (&source.location, &dest.location) {
@@ -28,9 +29,9 @@ impl Workspace {
                 }
             }))
             .h(px(54.))
-            .bg(rgb(BAR))
+            .bg(colors.surface)
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(colors.border)
             .child(
                 h_flex()
                     .flex_1()
@@ -41,7 +42,7 @@ impl Workspace {
                             .w(px(if compact { 166. } else { 206. }))
                             .gap(px(if compact { 4. } else { 8. }))
                             .pl_1()
-                            .child(icon(I::Package).size(px(20.)).text_color(rgb(AMBER)))
+                            .child(icon(I::Package).size(px(20.)).text_color(colors.accent))
                             .child(
                                 text("ObjectWatch")
                                     .flex_1()
@@ -50,7 +51,7 @@ impl Workspace {
                             )
                             .child(
                                 tool("sidebar", I::PanelLeft, "Toggle sidebar")
-                                    .text_color(rgb(SUB))
+                                    .text_color(colors.muted)
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         s.sidebar = !s.sidebar;
                                         cx.notify()
@@ -77,10 +78,10 @@ impl Workspace {
                             .on_click(cx.listener(|s, _, w, cx| s.copy_selection(false, w, cx))),
                     )
                     .when(show_destination, |el| {
-                        el.child(text("to").text_color(rgb(SUB)))
+                        el.child(text("to").text_color(colors.muted))
                             .child(text(dest.label()).max_w(px(220.)).text_ellipsis_middle())
                     })
-                    .child(div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(LINE)))
+                    .child(div().w(px(1.)).h(px(20.)).mx_1().bg(colors.border))
                     .child(
                         Button::new("new")
                             .ghost()
@@ -131,6 +132,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let compact = window.viewport_size().width < px(1150.);
         let short = window.viewport_size().height < px(730.);
         v_flex()
@@ -139,9 +141,9 @@ impl Render for Workspace {
             .when(self.focus.is_focused(window), |el| {
                 el.key_context("FilePanes")
             })
-            .bg(rgb(BG))
-            .text_color(rgb(INK))
-            .text_size(px(14.))
+            .bg(colors.background)
+            .text_color(colors.text)
+            .text_size(tokens(cx).body)
             .on_key_down(cx.listener(Self::key))
             .child(self.toolbar(compact, cx))
             .when_some(self.deleting.clone(), |el, stop| {
@@ -151,7 +153,7 @@ impl Render for Workspace {
                         .px_4()
                         .py_1()
                         .gap_3()
-                        .bg(rgb(BAR))
+                        .bg(colors.surface)
                         .child(text(if stopping {
                             "Stopping after the current item…"
                         } else {
@@ -180,8 +182,10 @@ impl Render for Workspace {
                             .px_4()
                             .gap_3()
                             .py_1()
-                            .bg(rgb(if error { 0x382625 } else { 0x26332c }))
-                            .text_color(rgb(if error { WARN } else { 0x9fe0c0 }))
+                            .bg(colors.surface.blend(
+                                if error { colors.danger } else { colors.success }.opacity(0.12),
+                            ))
+                            .text_color(if error { colors.danger } else { colors.success })
                             .child(icon(if error { I::TriangleAlert } else { I::Check }))
                             .child(
                                 div()

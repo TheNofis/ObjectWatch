@@ -2,7 +2,7 @@ use super::*;
 use objectwatch::transfer::QueueSummary;
 use tnengine::components::tab::{Tab, TabBar};
 
-fn footer(totals: QueueSummary, attention: usize) -> Div {
+fn footer(colors: Colors, totals: QueueSummary, attention: usize) -> Div {
     let QueueSummary {
         running,
         queued,
@@ -16,14 +16,14 @@ fn footer(totals: QueueSummary, attention: usize) -> Div {
         .flex_shrink_0()
         .px_4()
         .gap_4()
-        .bg(rgb(FOOTER))
+        .bg(colors.surface)
         .border_t_1()
-        .border_color(rgb(LINE))
+        .border_color(colors.border)
         .text_size(px(12.))
-        .text_color(rgb(SUB))
+        .text_color(colors.muted)
         .child(
             text(format!("{running} active"))
-                .text_color(rgb(INK))
+                .text_color(colors.text)
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(text(format!("{queued} queued")))
@@ -37,7 +37,7 @@ fn footer(totals: QueueSummary, attention: usize) -> Div {
                 } else {
                     format!("{attention} need attention")
                 })
-                .text_color(rgb(WARN)),
+                .text_color(colors.danger),
             )
         })
         .child(div().flex_1())
@@ -45,17 +45,17 @@ fn footer(totals: QueueSummary, attention: usize) -> Div {
         .child(text(format!("Download  {}/s", bytes(down))))
 }
 
-fn headings(width: Pixels, compact: bool) -> Div {
+fn headings(colors: Colors, width: Pixels, compact: bool) -> Div {
     h_flex()
         .h(px(32.))
         .flex_shrink_0()
         .px_4()
         .gap_3()
-        .bg(rgb(HEADER))
+        .bg(colors.control)
         .border_y_1()
-        .border_color(rgb(LINE))
+        .border_color(colors.border)
         .text_size(px(12.))
-        .text_color(rgb(SUB))
+        .text_color(colors.muted)
         .font_weight(FontWeight::SEMIBOLD)
         .child(text("File name").flex_1())
         .child(text("Route").w(width))
@@ -152,12 +152,13 @@ impl Workspace {
         short: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let totals = self.transfers.summary();
         let queue = v_flex()
             .flex_shrink_0()
-            .bg(rgb(0x17191c))
+            .bg(colors.background)
             .border_t_1()
-            .border_color(rgb(LINE))
+            .border_color(colors.border)
             .child(self.queue_tabs(totals.conflicts, cx));
         if self.collapsed {
             return queue.h(px(50.));
@@ -182,8 +183,8 @@ impl Workspace {
                     .flex_1()
                     .justify_center()
                     .border_t_1()
-                    .border_color(rgb(LINE))
-                    .text_color(rgb(MUTED))
+                    .border_color(colors.border)
+                    .text_color(colors.muted)
                     .text_size(px(13.))
                     .child(message),
             );
@@ -202,8 +203,8 @@ impl Workspace {
         .min_h_0();
         queue
             .h(px(if short { 200. } else { 323. }))
-            .child(headings(width, compact))
+            .child(headings(colors, width, compact))
             .child(content)
-            .child(footer(totals, self.transfers.attention()))
+            .child(footer(colors, totals, self.transfers.attention()))
     }
 }

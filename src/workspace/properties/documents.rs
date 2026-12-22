@@ -10,6 +10,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let cors = title == "CORS";
         let initial = before.as_deref().unwrap_or("");
         let text_value = serde_json::from_str::<serde_json::Value>(initial)
@@ -48,7 +49,7 @@ impl Workspace {
                 buttons = buttons.child(
                     Button::new(label)
                         .label(label)
-                        .when(delete, |b| b.ghost().text_color(rgb(WARN)))
+                        .when(delete, |b| b.ghost().text_color(colors.danger))
                         .when(!delete, |b| b.primary())
                         .on_click(move |_, w, cx| {
                             let after = if delete {
@@ -91,13 +92,13 @@ impl Workspace {
             let msg = error.borrow().clone();
             let body = v_flex()
                 .gap_3()
-                .child(text(t.uri()).text_color(rgb(SUB)))
+                .child(text(t.uri()).text_color(colors.muted))
                 .child(
                     Textarea::new(&state)
                         .aria_label(title)
                         .h((w.viewport_size().height - px(300.)).min(px(420.))),
                 )
-                .when(!msg.is_empty(), |el| el.child(text(msg).text_color(rgb(WARN))))
+                .when(!msg.is_empty(), |el| el.child(text(msg).text_color(colors.danger)))
                 .child(buttons);
             d.title(title).width(px(700.)).child(body)
         });

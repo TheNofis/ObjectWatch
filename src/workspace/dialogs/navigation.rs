@@ -106,6 +106,7 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn preferences(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         let hidden = Rc::new(Cell::new(self.settings.show_hidden));
         let limit = input(
             &(self.settings.speed_limit / 1000).to_string(),
@@ -129,7 +130,7 @@ impl Workspace {
                     &limit,
                 ))
                 .when(error.get(), |el| {
-                    el.child(text("Enter a non-negative whole number").text_color(rgb(WARN)))
+                    el.child(text("Enter a non-negative whole number").text_color(colors.danger))
                 })
                 .button_props(DialogButtonProps::default().ok_text("Save"))
                 .on_ok(move |_, w, cx| {

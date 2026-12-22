@@ -7,7 +7,6 @@ use super::*;
 
 const SIZE_WIDTH: f32 = 82.;
 const MODIFIED_WIDTH: f32 = 132.;
-const SELECTED_NAME: u32 = 0xffdc9b;
 
 struct Drag {
     side: usize,
@@ -15,10 +14,10 @@ struct Drag {
     revision: uuid::Uuid,
 }
 
-pub(super) fn file_icon(item: &Entry) -> Icon {
+pub(super) fn file_icon(colors: Colors, item: &Entry) -> Icon {
     let (name, color) = match item.kind {
-        Kind::Bucket => (I::Cylinder, AMBER),
-        Kind::Folder => (I::Folder, 0xefb962),
+        Kind::Bucket => (I::Cylinder, colors.accent),
+        Kind::Folder => (I::Folder, colors.warning),
         Kind::File => match item
             .name
             .rsplit('.')
@@ -27,17 +26,21 @@ pub(super) fn file_icon(item: &Entry) -> Icon {
             .to_ascii_lowercase()
             .as_str()
         {
-            "mp4" | "mov" | "mkv" | "avi" | "webm" => (I::Film, 0xa7bce1),
-            "png" | "webp" | "jpg" | "jpeg" | "gif" | "svg" => (I::Image, 0x93d4bd),
-            "zip" | "tar" | "gz" | "xz" | "rar" | "7z" => (I::Archive, SUB),
-            "json" | "xml" | "rs" | "toml" | "html" | "js" => (I::FileCode, 0xb7b4ee),
-            _ => (I::FileText, SUB),
+            "mp4" | "mov" | "mkv" | "avi" | "webm" => (I::Film, colors.muted),
+            "png" | "webp" | "jpg" | "jpeg" | "gif" | "svg" => (I::Image, colors.success),
+            "zip" | "tar" | "gz" | "xz" | "rar" | "7z" => (I::Archive, colors.muted),
+            "json" | "xml" | "rs" | "toml" | "html" | "js" => (I::FileCode, colors.accent),
+            _ => (I::FileText, colors.muted),
         },
     };
-    icon(name).text_color(rgb(color))
+    icon(name).text_color(color)
 }
 
-fn navigation_button(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Stateful<Div> {
+fn navigation_button(
+    colors: Colors,
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+) -> Stateful<Div> {
     h_flex()
         .id(id)
         .role(Role::Button)
@@ -46,22 +49,23 @@ fn navigation_button(id: impl Into<ElementId>, name: impl Into<SharedString>) ->
         .cursor_pointer()
         .border_1()
         .border_color(transparent_black())
-        .focus_visible(|el| el.border_color(rgb(AMBER)))
+        .focus_visible(|el| el.border_color(colors.accent))
 }
 
 impl Workspace {
     fn headings(&self, side: usize, compact: bool, cx: &Context<Self>) -> Div {
+        let colors = tokens(cx).colors;
         let pane = &self.panes[side];
         let mut headings = h_flex()
             .h(px(32.))
             .flex_shrink_0()
             .px(px(18.))
             .gap_2()
-            .bg(rgb(HEADER))
+            .bg(colors.control)
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(colors.border)
             .text_size(px(12.))
-            .text_color(rgb(SUB))
+            .text_color(colors.muted)
             .font_weight(FontWeight::SEMIBOLD);
         for (i, label) in ["Name", "Size", "Modified"].into_iter().enumerate() {
             if i == 2 && compact {
@@ -69,6 +73,7 @@ impl Workspace {
             }
             headings = headings.child(
                 navigation_button(
+                    colors,
                     (if side == 0 { "sort-l" } else { "sort-r" }, i),
                     format!("Sort by {label}"),
                 )
@@ -79,10 +84,10 @@ impl Workspace {
                 })
                 .gap_1()
                 .h_full()
-                .hover(|el| el.text_color(rgb(INK)))
+                .hover(|el| el.text_color(colors.text))
                 .when(i == 0, |el| el.child(label))
                 .when(i == pane.sort, |el| {
-                    el.text_color(rgb(INK)).child(
+                    el.text_color(colors.text).child(
                         icon(if pane.descending {
                             I::ArrowDown
                         } else {
@@ -109,6 +114,7 @@ impl Workspace {
     }
 
     fn empty_pane(&self, side: usize, cx: &Context<Self>) -> Div {
+        let colors = tokens(cx).colors;
         let pane = &self.panes[side];
         let loc = pane.location.as_ref();
         let mut empty = v_flex()
@@ -118,13 +124,13 @@ impl Workspace {
             .justify_center()
             .gap_3()
             .px_5()
-            .text_color(rgb(SUB));
+            .text_color(colors.muted);
         if loc.is_none() {
             empty = empty
                 .child(icon(I::Cloud).size(px(32.)))
                 .child(
                     text("Open a folder or connect to a server")
-                        .text_color(rgb(INK))
+                        .text_color(colors.text)
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .when(self.sidebar && !self.settings.profiles.is_empty(), |el| {
@@ -152,7 +158,7 @@ impl Workspace {
                 .child(
                     h_flex()
                         .gap_2()
-                        .text_color(rgb(WARN))
+                        .text_color(colors.danger)
                         .child(icon(I::TriangleAlert))
                         .child("Couldn’t load this location"),
                 )
@@ -161,7 +167,7 @@ impl Workspace {
                         .id(("list-error", side))
                         .max_h(px(88.))
                         .overflow_y_scroll()
-                        .text_color(rgb(SUB))
+                        .text_color(colors.muted)
                         .text_size(px(13.))
                         .child(err.clone()),
                 )
@@ -186,13 +192,14 @@ impl Workspace {
     }
 
     pub(super) fn pane(&self, side: usize, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let pane = &self.panes[side];
         let shell = v_flex()
             .id(("pane", side))
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .when(side == 0, |el| el.border_r_1().border_color(rgb(LINE)))
+            .when(side == 0, |el| el.border_r_1().border_color(colors.border))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |s, _, _, cx| {
@@ -253,7 +260,7 @@ impl Workspace {
                 el.child(
                     h_flex()
                         .px_3()
-                        .bg(rgb(BAR))
+                        .bg(colors.surface)
                         .gap_2()
                         .child(icon(I::Search))
                         .child(text(pane.filter.clone()).flex_1())
@@ -278,16 +285,19 @@ impl Workspace {
                         .flex_shrink_0()
                         .px(px(18.))
                         .gap_2()
-                        .bg(rgb(FOOTER))
+                        .bg(colors.surface)
                         .border_t_1()
-                        .border_color(rgb(LINE))
+                        .border_color(colors.border)
                         .text_size(px(12.))
-                        .text_color(rgb(SUB))
+                        .text_color(colors.muted)
                         .child(text(pane.summary()).flex_shrink_0().when(
                             !pane.selected.is_empty(),
                             |el| {
-                                el.font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if active { AMBER } else { INK }))
+                                el.font_weight(FontWeight::SEMIBOLD).text_color(if active {
+                                    colors.accent
+                                } else {
+                                    colors.text
+                                })
                             },
                         ))
                         .child(text(footer_info).flex_1().text_right()),

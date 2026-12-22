@@ -36,19 +36,7 @@ use tnengine::components::{
 };
 use tnengine::gpui::{prelude::*, *};
 
-pub const BG: u32 = 0x141619;
-pub const INK: u32 = 0xf1eee8;
-pub const LINE: u32 = 0x33363a;
-pub const AMBER: u32 = 0xffbf52;
-pub const SUB: u32 = 0xb6bcc5;
-const MUTED: u32 = 0xa9afb9;
-const WARN: u32 = 0xff9d87;
-const MINT: u32 = 0x7ed4b5;
-pub const BAR: u32 = 0x1e2024;
-const HOVER: u32 = 0x292c31;
-const PANEL: u32 = 0x1b1d21;
-const HEADER: u32 = 0x202327;
-const FOOTER: u32 = 0x1b1e22;
+use tnengine::ui::{Colors, tokens};
 
 fn icon(name: I) -> Icon {
     Icon::new(name).size(px(17.))

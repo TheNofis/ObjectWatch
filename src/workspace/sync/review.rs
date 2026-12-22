@@ -4,6 +4,7 @@ use tnengine::components::checkbox::Checkbox;
 
 impl Workspace {
     pub(super) fn review(files: Vec<Transfer>, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         let weak = cx.weak_entity();
         let replacements = files.iter().filter(|v| v.replace.is_some()).count();
         let files = Rc::new(files);
@@ -50,8 +51,8 @@ impl Workspace {
                                             }),
                                     ),
                             )
-                            .child(text(path).flex_1().min_w_0().text_ellipsis_start().text_color(rgb(if replacing { WARN } else { INK })))
-                            .child(text(bytes(t.item.size)).text_color(rgb(SUB)))
+                            .child(text(path).flex_1().min_w_0().text_ellipsis_start().text_color(if replacing { colors.danger } else { colors.text }))
+                            .child(text(bytes(t.item.size)).text_color(colors.muted))
                     })
                     .collect()
             })
@@ -90,7 +91,7 @@ impl Workspace {
             let summary = format!("Additions   {}     ·     Replacements   {replacing} of {replacements}     ·     No deletions", count - replacing);
             d.width(px(710.))
                 .title("Review changes")
-                .child(div().text_size(px(13.)).text_color(rgb(SUB)).pb_2().child(summary))
+                .child(div().text_size(px(13.)).text_color(colors.muted).pb_2().child(summary))
                 .child(list)
                 .child(buttons)
         });

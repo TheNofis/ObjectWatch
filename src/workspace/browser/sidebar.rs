@@ -2,6 +2,7 @@ use super::*;
 use tnengine::components::scroll::ScrollableElement;
 
 fn side_item(
+    colors: Colors,
     id: impl Into<ElementId>,
     i: I,
     name: impl Into<SharedString>,
@@ -16,14 +17,18 @@ fn side_item(
         .h(px(35.))
         .flex_shrink_0()
         .px_2()
-        .text_color(rgb(0xd9dce2))
+        .text_color(colors.text)
         .when(bucket, |el| el.pl(px(32.)).h(px(32.)))
         .when(selected, |el| {
-            el.bg(rgb(0x393127))
-                .text_color(rgb(AMBER))
+            el.bg(colors.selected)
+                .text_color(colors.accent)
                 .font_weight(FontWeight::SEMIBOLD)
         })
-        .child(icon(i).text_color(rgb(if selected { AMBER } else { SUB })))
+        .child(icon(i).text_color(if selected {
+            colors.accent
+        } else {
+            colors.muted
+        }))
         .child(
             text(name)
                 .flex_1()
@@ -33,7 +38,7 @@ fn side_item(
         )
 }
 
-fn heading(label: &'static str) -> Div {
+fn heading(colors: Colors, label: &'static str) -> Div {
     h_flex()
         .mt_4()
         .mb_1()
@@ -42,7 +47,7 @@ fn heading(label: &'static str) -> Div {
         .flex_shrink_0()
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(MUTED))
+        .text_color(colors.muted)
         .child(text(label).flex_1())
 }
 
@@ -52,6 +57,7 @@ impl Workspace {
         compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let home = dirs::home_dir().unwrap_or_default();
         let current = self.panes[self.active]
             .location
@@ -65,29 +71,31 @@ impl Workspace {
             .id("side-list")
             .flex_1()
             .min_h_0()
-            .child(heading("Locations"))
+            .child(heading(colors, "Locations"))
             .child(
-                side_item("home", I::HardDrive, "This computer", at_home).on_click(cx.listener(
-                    move |s, _, _, cx| s.navigate(s.active, Location::Local(home.clone()), cx),
-                )),
+                side_item(colors, "home", I::HardDrive, "This computer", at_home).on_click(
+                    cx.listener(move |s, _, _, cx| {
+                        s.navigate(s.active, Location::Local(home.clone()), cx)
+                    }),
+                ),
             )
             .child(
-                side_item("recent", I::ClockArrowLeft, "Recent", false)
+                side_item(colors, "recent", I::ClockArrowLeft, "Recent", false)
                     .on_click(cx.listener(|s, _, w, cx| s.recent(w, cx))),
             )
             .child(
-                side_item("pick", I::FolderOpen, "Open folder…", false)
+                side_item(colors, "pick", I::FolderOpen, "Open folder…", false)
                     .on_click(cx.listener(|s, _, w, cx| s.choose_local(s.active, w, cx))),
             )
             .child(
-                heading("Connections").child(
+                heading(colors, "Connections").child(
                     tool("connection", I::Plus, "Add connection")
                         .on_click(cx.listener(|s, _, w, cx| s.connection(None, w, cx))),
                 ),
             );
         if self.settings.profiles.is_empty() {
             list = list.child(
-                side_item("add-first", I::Cloud, "Add connection", false)
+                side_item(colors, "add-first", I::Cloud, "Add connection", false)
                     .on_click(cx.listener(|s, _, w, cx| s.connection(None, w, cx))),
             );
         }
@@ -105,6 +113,7 @@ impl Workspace {
                     });
                     list = list.child(
                         side_item(
+                            colors,
                             SharedString::from(format!("bucket-{i}-{j}")),
                             I::Cylinder,
                             b.clone(),
@@ -122,7 +131,7 @@ impl Workspace {
             }
         }
         list = list.child(
-            heading("Bookmarks").child(
+            heading(colors, "Bookmarks").child(
                 tool("bookmark", I::Star, "Bookmark current location")
                     .on_click(cx.listener(|s, _, _, cx| s.bookmark(cx))),
             ),
@@ -134,9 +143,9 @@ impl Workspace {
         v_flex()
             .w(px(if compact { 186. } else { 226. }))
             .flex_shrink_0()
-            .bg(rgb(PANEL))
+            .bg(colors.sidebar)
             .border_r_1()
-            .border_color(rgb(LINE))
+            .border_color(colors.border)
             .pb_2()
             .child(list)
             .child(
@@ -145,10 +154,11 @@ impl Workspace {
                     .flex_shrink_0()
                     .mx(px(10.))
                     .my_2()
-                    .bg(rgb(LINE)),
+                    .bg(colors.border),
             )
             .child(
                 side_item(
+                    colors,
                     "jobs",
                     I::RefreshCw,
                     if self.comparing.is_some() {
@@ -168,28 +178,46 @@ impl Workspace {
                 })),
             )
             .child(
-                side_item("settings", I::Settings2, "Settings", false)
+                side_item(
+                    colors,
+                    "appearance",
+                    I::Palette,
+                    tnengine::ui::tr(cx, "tn-appearance"),
+                    false,
+                )
+                .mx(px(10.))
+                .on_click(|_, w, cx| Workspace::appearance(w, cx)),
+            )
+            .child(
+                side_item(colors, "settings", I::Settings2, "Settings", false)
                     .mx(px(10.))
                     .on_click(cx.listener(|s, _, w, cx| s.preferences(w, cx))),
             )
     }
 
     fn connection_row(&self, i: usize, profile: &Profile, cx: &Context<Self>) -> Div {
+        let colors = tokens(cx).colors;
         let open = profile.clone();
         let edit = profile.clone();
         let online = self.remotes.contains_key(&profile.id);
         h_flex()
             .flex_shrink_0()
             .child(
-                side_item(("connect", i), I::Cloud, profile.name.clone(), false)
-                    .flex_1()
-                    .min_w_0()
-                    .when(online, |el| {
-                        el.child(icon(I::Check).text_color(rgb(MINT)).size(px(14.)))
-                    })
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        s.open_profile(open.clone(), s.connection_side(), None, w, cx)
-                    })),
+                side_item(
+                    colors,
+                    ("connect", i),
+                    I::Cloud,
+                    profile.name.clone(),
+                    false,
+                )
+                .flex_1()
+                .min_w_0()
+                .when(online, |el| {
+                    el.child(icon(I::Check).text_color(colors.success).size(px(14.)))
+                })
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    s.open_profile(open.clone(), s.connection_side(), None, w, cx)
+                })),
             )
             .child(
                 tool(("edit", i), I::Ellipsis, "Edit connection").on_click(
@@ -205,6 +233,7 @@ impl Workspace {
         selected: bool,
         cx: &Context<Self>,
     ) -> Div {
+        let colors = tokens(cx).colors;
         let remove = bookmark.clone();
         let mark = bookmark.clone();
         let label = match bookmark {
@@ -232,7 +261,7 @@ impl Workspace {
         h_flex()
             .flex_shrink_0()
             .child(
-                side_item(("mark", i), I::Folder, label, selected)
+                side_item(colors, ("mark", i), I::Folder, label, selected)
                     .flex_1()
                     .min_w_0()
                     .on_click(cx.listener(move |s, _, w, cx| s.visit(mark.clone(), w, cx))),

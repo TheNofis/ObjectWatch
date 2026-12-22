@@ -3,12 +3,13 @@ use tnengine::components::menu::{ContextMenuExt, PopupMenuItem};
 
 struct Preview(String);
 impl Render for Preview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         text(self.0.clone())
             .px_3()
             .py_2()
-            .bg(rgb(BAR))
-            .text_color(rgb(AMBER))
+            .bg(colors.surface)
+            .text_color(colors.accent)
             .rounded_md()
             .max_w(px(280.))
     }
@@ -22,12 +23,13 @@ impl Workspace {
         compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let pane = &self.panes[side];
         let revision = pane.revision;
         let item = &pane.rows[index];
         let selected = pane.selected.contains(&index);
         let source = selected && side == self.active;
-        let detail = if source { SELECTED_NAME } else { SUB };
+        let detail = if source { colors.text } else { colors.muted };
         let date = item
             .modified
             .map(|ts| {
@@ -43,19 +45,23 @@ impl Workspace {
         h_flex()
             .id((if side == 0 { "left" } else { "right" }, index))
             .w_full()
-            .h(px(36.))
+            .h(tokens(cx).control + px(3.))
             .px(px(18.))
             .gap_2()
             .cursor_pointer()
             .role(Role::ListBoxOption)
             .aria_label(name.clone())
             .aria_selected(selected)
-            .when(!selected, |el| el.hover(|el| el.bg(rgb(HOVER))))
+            .when(!selected, |el| el.hover(|el| el.bg(colors.hover)))
             .when(selected, |el| {
-                el.bg(rgb(if source { 0x483923 } else { 0x303238 }))
-                    .text_color(rgb(SELECTED_NAME))
+                el.bg(if source {
+                    colors.selected
+                } else {
+                    colors.control
+                })
+                .text_color(colors.text)
             })
-            .child(file_icon(item))
+            .child(file_icon(colors, item))
             .child(
                 text(name.clone())
                     .text_ellipsis_middle()
@@ -72,7 +78,7 @@ impl Workspace {
                 .w(px(SIZE_WIDTH))
                 .text_right()
                 .text_size(px(13.))
-                .text_color(rgb(detail)),
+                .text_color(detail),
             )
             .when(!compact, |el| {
                 el.child(
@@ -80,7 +86,7 @@ impl Workspace {
                         .w(px(MODIFIED_WIDTH))
                         .text_right()
                         .text_size(px(13.))
-                        .text_color(rgb(detail)),
+                        .text_color(detail),
                 )
             })
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {

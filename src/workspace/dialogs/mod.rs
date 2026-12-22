@@ -31,7 +31,7 @@ pub(super) fn field(label: &'static str, state: &Entity<InputState>) -> Div {
         .flex_1()
         .min_w_0()
         .gap_1()
-        .child(text(label).text_color(rgb(SUB)).text_size(px(13.)))
+        .child(text(label).text_size(px(13.)))
         .child(Input::new(state).accessibility_id(label))
 }
 pub(super) fn check(id: &'static str, label: &'static str, flag: &Rc<Cell<bool>>) -> Checkbox {
@@ -105,6 +105,7 @@ impl Workspace {
         cx: &mut Context<Self>,
         on_ok: impl Fn(&mut Self, String, &mut Context<Self>) -> Result<()> + 'static,
     ) {
+        let colors = tokens(cx).colors;
         let title = title.into();
         let state = input(value, "", false, w, cx);
         let weak = cx.weak_entity();
@@ -126,7 +127,7 @@ impl Workspace {
                             .id("prompt-error")
                             .max_h(px(88.))
                             .overflow_y_scroll()
-                            .text_color(rgb(WARN))
+                            .text_color(colors.danger)
                             .child(msg),
                     )
                 })
@@ -140,6 +141,22 @@ impl Workspace {
                     }
                     true
                 })
+        });
+    }
+
+    pub(super) fn appearance(w: &mut Window, cx: &mut App) {
+        w.open_dialog(cx, |dialog, window, cx| {
+            dialog
+                .title(tnengine::ui::tr(cx, "tn-appearance"))
+                .width(px(740.))
+                .child(
+                    div()
+                        .id("interface-settings")
+                        .max_h(window.viewport_size().height - px(180.))
+                        .overflow_y_scroll()
+                        .pr_3()
+                        .child(tnengine::shell::settings::standard_page(cx)),
+                )
         });
     }
 
@@ -157,6 +174,7 @@ impl Workspace {
                 "Properties",
                 "Share link",
                 "Delete",
+                "Appearance",
                 "Settings",
                 "Quit",
             ] {
@@ -185,6 +203,7 @@ impl Workspace {
                             "Properties" => s.details(w, cx),
                             "Share link" => s.share(w, cx),
                             "Delete" => s.delete(w, cx),
+                            "Appearance" => Self::appearance(w, cx),
                             "Quit" => s.quit(w, cx),
                             _ => s.preferences(w, cx),
                         });

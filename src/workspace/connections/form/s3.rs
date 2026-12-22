@@ -49,7 +49,7 @@ impl Fields {
 }
 
 impl Form {
-    pub(super) fn s3_fields(&self) -> Div {
+    pub(super) fn s3_fields(&self, colors: Colors) -> Div {
         let Fields {
             endpoint,
             region,
@@ -94,7 +94,12 @@ impl Form {
                 "Save access keys in the system keychain",
                 &self.remember,
             ))
-            .child(div().text_size(px(12.)).text_color(rgb(SUB)).child(hint))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(hint),
+            )
     }
 
     pub(super) fn read_s3(&self, profile: &mut Profile, cx: &App) -> Option<Keys> {

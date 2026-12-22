@@ -51,3 +51,19 @@ fn main() -> anyhow::Result<()> {
         })
         .run(Workspace::new)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_launch_preserves_the_original_workspace_defaults() {
+        let prefs = defaults();
+        assert_eq!(APP_ID, "ObjectWatch");
+        assert_eq!(prefs.language.as_deref(), Some("en"));
+        assert_eq!(prefs.theme.mode, ThemeMode::Dark);
+        assert_eq!(prefs.theme.accent, Accent::Amber);
+        assert_eq!(prefs.theme.font_size, 14);
+        assert!(prefs.switches.is_empty());
+    }
+}

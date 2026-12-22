@@ -144,6 +144,7 @@ impl Workspace {
     }
 
     pub(super) fn tab_bar(&self, side: usize, cx: &Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).colors;
         let tabs = &self.panes[side];
         let mut bar = TabBar::new(("tabs", side))
             .underline()
@@ -170,10 +171,10 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(div().size(px(7.)).rounded_full().bg(rgb(AMBER))),
+                            .child(div().size(px(7.)).rounded_full().bg(colors.accent)),
                     );
                 } else {
-                    tab = tab.prefix(browser::file_icon(&doc.item).size(px(14.)));
+                    tab = tab.prefix(browser::file_icon(colors, &doc.item).size(px(14.)));
                 }
                 tab = tab.aria_label(title);
             }
@@ -192,7 +193,7 @@ impl Workspace {
             }
             bar = bar.child(tab);
         }
-        div().flex_shrink_0().px_3().bg(rgb(BAR)).child(bar)
+        div().flex_shrink_0().px_3().bg(colors.surface).child(bar)
     }
 }
 

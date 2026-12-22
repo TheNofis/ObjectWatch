@@ -1,7 +1,7 @@
 use super::*;
 
 impl Form {
-    pub(super) fn ftps_fields(&self) -> Div {
+    pub(super) fn ftps_fields(&self, colors: Colors) -> Div {
         let (port, hint) = if self.implicit.get() {
             (
                 "Port · default 990",
@@ -18,7 +18,11 @@ impl Form {
             "Use implicit TLS",
             &self.implicit,
         ));
-        self.password_fields(body, &self.ftps_password)
-            .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(hint))
+        self.password_fields(body, &self.ftps_password).child(
+            div()
+                .text_size(px(13.))
+                .text_color(colors.muted)
+                .child(hint),
+        )
     }
 }

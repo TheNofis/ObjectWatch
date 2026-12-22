@@ -1,7 +1,7 @@
 use super::*;
 
 impl Form {
-    pub(super) fn host_key(&self, key: &UnknownHost) -> Div {
+    pub(super) fn host_key(&self, colors: Colors, key: &UnknownHost) -> Div {
         let hint = "Compare this SHA-256 fingerprint with the one from your server administrator before connecting.";
         v_flex()
             .gap_3()
@@ -10,7 +10,7 @@ impl Form {
             .child(
                 div()
                     .text_size(px(14.))
-                    .text_color(rgb(INK))
+                    .text_color(colors.text)
                     .child(key.fingerprint.clone()),
             )
             .child(check(
@@ -20,7 +20,7 @@ impl Form {
             ))
     }
 
-    pub(super) fn sftp_fields(self: &Rc<Self>) -> Div {
+    pub(super) fn sftp_fields(self: &Rc<Self>, colors: Colors) -> Div {
         let body = self
             .server_fields(v_flex().gap_3(), "Port · default 22")
             .child(check("key-auth", "Use an SSH private key", &self.key_auth));
@@ -50,7 +50,7 @@ impl Form {
         body.child(
             div()
                 .text_size(px(13.))
-                .text_color(rgb(SUB))
+                .text_color(colors.muted)
                 .child("ObjectWatch checks the SSH host key before signing in."),
         )
     }

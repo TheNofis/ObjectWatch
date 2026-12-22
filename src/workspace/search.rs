@@ -5,6 +5,7 @@ use tnengine::components::dialog::DialogButtonProps;
 
 impl Workspace {
     pub(super) fn filter(&self, side: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         let pane = &self.panes[side];
         let Some(loc) = pane.location.clone() else {
             return;
@@ -45,7 +46,7 @@ impl Workspace {
                         text(loc.describe())
                             .pt_1()
                             .text_size(px(13.))
-                            .text_color(rgb(SUB))
+                            .text_color(colors.muted)
                             .text_ellipsis_middle(),
                     )
                 })
@@ -78,6 +79,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         self.load_dialog(
             "Searching objects…",
             async move {
@@ -109,14 +111,14 @@ impl Workspace {
                                     .h(px(40.))
                                     .gap_2()
                                     .w_full()
-                                    .child(browser::file_icon(&item))
+                                    .child(browser::file_icon(colors, &item))
                                     .child(
                                         text(item.name.clone())
                                             .flex_1()
                                             .min_w_0()
                                             .text_ellipsis_middle(),
                                     )
-                                    .child(text(bytes(item.size)).text_color(rgb(SUB)))
+                                    .child(text(bytes(item.size)).text_color(colors.muted))
                                     .child(
                                         Button::new(("reveal", i))
                                             .small()
@@ -143,7 +145,7 @@ impl Workspace {
                         format!("{} · {} scanned on this page", loc.describe(), page.scanned);
                     d.title(text(format!("Search results for “{query}”")).text_ellipsis_middle())
                         .width(px(720.))
-                        .child(text(scope).text_color(rgb(SUB)).text_ellipsis_middle())
+                        .child(text(scope).text_color(colors.muted).text_ellipsis_middle())
                         .when(count == 0, |d| {
                             d.child(div().py_2().child("No matches on this page"))
                         })

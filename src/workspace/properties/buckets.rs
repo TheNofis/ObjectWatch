@@ -45,13 +45,16 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let flags = before.map(|v| Rc::new(Cell::new(v)));
         let weak = cx.weak_entity();
         w.open_dialog(cx, move |d, _, _| {
             let weak = weak.clone();
             let t = t.clone();
             let after = flags.each_ref().map(|f| f.get());
-            let mut list = v_flex().gap_3().child(text(t.uri()).text_color(rgb(SUB)));
+            let mut list = v_flex()
+                .gap_3()
+                .child(text(t.uri()).text_color(colors.muted));
             for (i, (id, label)) in [
                 ("block-acls", "Block new public ACLs"),
                 ("ignore-acls", "Ignore public ACLs"),
@@ -72,7 +75,7 @@ impl Workspace {
                 "These protections may prevent public or cross-account access."
             };
             d.width(px(550.)).title("Block public access").child(
-                list.child(div().text_size(px(13.)).text_color(rgb(SUB)).child(
+                list.child(div().text_size(px(13.)).text_color(colors.muted).child(
                     "Bucket settings only. Account or organization restrictions can still apply.",
                 ))
                 .child(
@@ -103,6 +106,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let weak = cx.weak_entity();
         let current = before
             .as_ref()
@@ -150,11 +154,11 @@ impl Workspace {
             let hint = "For new uploads only. KMS requires key permissions and may incur charges.";
             let body = v_flex()
                 .gap_3()
-                .child(text(format!("{}   ·   Current   {initial}", t.uri())).text_color(rgb(SUB)))
+                .child(text(format!("{}   ·   Current   {initial}", t.uri())).text_color(colors.muted))
                 .child(choices)
                 .when(matches!(which, Some(1 | 2)), |el| el.child(field("KMS key ARN or ID", &key)))
                 .when(which == Some(1), |el| el.child(check("bucket-key", "Use an S3 Bucket Key", &bucket_key)))
-                .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(hint))
+                .child(div().text_size(px(13.)).text_color(colors.muted).child(hint))
                 .child(
                     Button::new("review-encryption")
                         .primary()

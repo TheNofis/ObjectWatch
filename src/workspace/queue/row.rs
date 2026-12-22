@@ -95,6 +95,7 @@ impl Workspace {
         width: Pixels,
         cx: &Context<Self>,
     ) -> Div {
+        let colors = tokens(cx).colors;
         let Some(job) = self.transfers.job(i, self.history) else {
             return div();
         };
@@ -120,9 +121,9 @@ impl Workspace {
             format!("{:02}:{:02}", secs / 60, secs % 60)
         };
         let progress_color = match job.state {
-            Status::Complete => MINT,
-            Status::Running if !paused => AMBER,
-            _ => MUTED,
+            Status::Complete => colors.success,
+            Status::Running if !paused => colors.accent,
+            _ => colors.muted,
         };
         h_flex()
             .h(px(41.))
@@ -130,19 +131,19 @@ impl Workspace {
             .px_4()
             .gap_3()
             .text_size(px(13.))
-            .text_color(rgb(SUB))
+            .text_color(colors.muted)
             .border_b_1()
-            .border_color(rgb(0x2b2e33))
+            .border_color(colors.border)
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_2()
-                    .child(browser::file_icon(&transfer.item))
+                    .child(browser::file_icon(colors, &transfer.item))
                     .child(
                         text(transfer.name.clone())
                             .min_w_0()
-                            .text_color(rgb(INK))
+                            .text_color(colors.text)
                             .text_size(px(14.))
                             .text_ellipsis_middle(),
                     ),
@@ -153,13 +154,13 @@ impl Workspace {
                     .w(px(STATUS_WIDTH))
                     .gap_1()
                     .when(alert, |el| {
-                        el.text_color(rgb(WARN)).child(icon(I::TriangleAlert))
+                        el.text_color(colors.danger).child(icon(I::TriangleAlert))
                     })
                     .when(job.state == Status::Complete, |el| {
-                        el.text_color(rgb(MINT)).child(icon(I::CircleCheck))
+                        el.text_color(colors.success).child(icon(I::CircleCheck))
                     })
                     .when(job.state == Status::Running && !paused, |el| {
-                        el.text_color(rgb(INK))
+                        el.text_color(colors.text)
                     })
                     .child(text(status(job, done))),
             )
@@ -184,7 +185,7 @@ impl Workspace {
                             div().flex_1().child(
                                 ProgressBar::new(("progress", i))
                                     .accessibility_label(transfer.name.clone())
-                                    .color(rgb(progress_color))
+                                    .color(progress_color)
                                     .small()
                                     .value(pct),
                             ),
@@ -193,7 +194,7 @@ impl Workspace {
                             text(format!("{pct:.0}%"))
                                 .w(px(39.))
                                 .text_right()
-                                .text_color(rgb(INK)),
+                                .text_color(colors.text),
                         )
                     }),
             )

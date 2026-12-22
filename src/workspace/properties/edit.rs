@@ -11,6 +11,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         use aws_sdk_s3::types::{ArchiveStatus, StorageClass, Tier};
         use std::cell::Cell;
         use tnengine::components::radio::{Radio, RadioGroup};
@@ -38,17 +39,17 @@ impl Workspace {
             let body = v_flex()
                 .gap_3()
                 .child(text(t.uri()).text_ellipsis_middle())
-                .child(text(format!("{} · {}", a.class.as_str(), bytes(a.size))).text_color(rgb(SUB)))
+                .child(text(format!("{} · {}", a.class.as_str(), bytes(a.size))).text_color(colors.muted))
                 .child(choices)
                 .when(temporary, |el| el.child(field("Keep a temporary copy for this many days", &days)))
                 .when(!temporary, |el| el.child("The object will return to the frequent access tier."))
                 .child(
                     div()
                         .text_size(px(13.))
-                        .text_color(rgb(WARN))
+                        .text_color(colors.danger)
                         .child("Your provider may charge for retrieval and storage. Check Metadata for the restore status."),
                 )
-                .when(!msg.is_empty(), |el| el.child(text(msg).text_color(rgb(WARN))));
+                .when(!msg.is_empty(), |el| el.child(text(msg).text_color(colors.danger)));
             d.confirm()
                 .width(px(550.))
                 .title("Retrieve archived object")
@@ -87,6 +88,7 @@ impl Workspace {
     }
 
     pub(super) fn tag_dialog(target: Target, tags: Tags, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         let mut fields = Vec::new();
         for (k, v) in &tags {
             fields.push((
@@ -163,7 +165,7 @@ impl Workspace {
                         }),
                 )
                 .when(!message.is_empty(), |el| {
-                    el.child(text(message).text_color(rgb(WARN)))
+                    el.child(text(message).text_color(colors.danger))
                 })
                 .button_props(DialogButtonProps::default().ok_text("Save tags"))
                 .on_ok(move |_, w, cx| {

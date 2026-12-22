@@ -22,6 +22,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let duration = input("60", "Minutes", false, w, cx);
         let unsigned = Rc::new(Cell::new(false));
         let error = Rc::new(Cell::new(false));
@@ -44,19 +45,19 @@ impl Workspace {
                 .gap_3()
                 .child(div().id("object-key").overflow_y_scroll().max_h(px(92.)).child(uri.clone()))
                 .when_some(version.as_ref(), |el, v| {
-                    el.child(text(format!("Version   {v}")).text_color(rgb(SUB)))
+                    el.child(text(format!("Version   {v}")).text_color(colors.muted))
                 })
                 .child(check("unsigned", "Copy an unsigned object URL", &unsigned))
                 .when(!plain, |el| {
                     el.child(field("Expires in minutes · 1 to 10,080", &duration))
                 })
-                .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(hint));
+                .child(div().text_size(px(13.)).text_color(colors.muted).child(hint));
             d.confirm()
                 .width(px(540.))
                 .title(text(format!("Share download · {}", target.remote.profile.name)).text_ellipsis_middle())
                 .child(body)
                 .when(error.get() && !plain, |el| {
-                    el.child(text("Enter 1 to 10,080 whole minutes").text_color(rgb(WARN)))
+                    el.child(text("Enter 1 to 10,080 whole minutes").text_color(colors.danger))
                 })
                 .button_props(DialogButtonProps::default().ok_text(button))
                 .on_ok(move |_, w, cx| {

@@ -293,6 +293,7 @@ impl Buffer {
         });
         let mut last = None;
         cx.observe(&state, move |_, state, cx| {
+            let colors = tokens(cx).colors;
             let input = state.read(cx);
             let cursor = input.cursor();
             let position = (cursor, input.text().len());
@@ -307,8 +308,8 @@ impl Buffer {
                     TextDecoration::new(
                         pos..pos + 1,
                         HighlightStyle {
-                            color: Some(rgb(AMBER).into()),
-                            background_color: Some(rgb(0x483923).into()),
+                            color: Some(colors.accent),
+                            background_color: Some(colors.selected),
                             ..Default::default()
                         },
                     )

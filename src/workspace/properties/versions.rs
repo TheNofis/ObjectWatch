@@ -60,6 +60,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         self.load_dialog(
             "Loading history…",
             async move {
@@ -78,14 +79,15 @@ impl Workspace {
                         .overflow_y_scroll()
                         .max_h(w.viewport_size().height - px(250.));
                     if page.records.is_empty() {
-                        list = list.child(div().py_4().text_color(rgb(SUB)).child(if uploads {
-                            "No multipart uploads in progress"
-                        } else {
-                            "No versions found"
-                        }));
+                        list =
+                            list.child(div().py_4().text_color(colors.muted).child(if uploads {
+                                "No multipart uploads in progress"
+                            } else {
+                                "No versions found"
+                            }));
                     }
                     for (i, r) in page.records.iter().enumerate() {
-                        list = list.child(Self::history_row(&weak, &t, r, i));
+                        list = list.child(Self::history_row(colors, &weak, &t, r, i));
                     }
                     d.title(if uploads {
                         "Multipart uploads"
@@ -93,7 +95,11 @@ impl Workspace {
                         "Object versions"
                     })
                     .width(px(700.))
-                    .child(text(t.uri()).text_ellipsis_middle().text_color(rgb(SUB)))
+                    .child(
+                        text(t.uri())
+                            .text_ellipsis_middle()
+                            .text_color(colors.muted),
+                    )
                     .child(list)
                     .when_some(page.next.clone(), |d, cursor| {
                         let weak = weak.clone();
@@ -120,7 +126,13 @@ impl Workspace {
         )
     }
 
-    fn history_row(weak: &WeakEntity<Self>, t: &Target, r: &Record, i: usize) -> Div {
+    fn history_row(
+        colors: Colors,
+        weak: &WeakEntity<Self>,
+        t: &Target,
+        r: &Record,
+        i: usize,
+    ) -> Div {
         let info = match r.kind {
             RecordKind::Version(size) => bytes(size),
             RecordKind::DeleteMarker => "Delete marker".into(),
@@ -131,7 +143,7 @@ impl Workspace {
             .py_2()
             .gap_2()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(colors.border)
             .child(
                 v_flex()
                     .flex_1()
@@ -140,7 +152,11 @@ impl Workspace {
                     .child(text(r.key.clone()).text_ellipsis_middle())
                     .child(
                         text(format!("{latest}{}   ·   {info}", r.modified))
-                            .text_color(rgb(if r.latest { AMBER } else { SUB }))
+                            .text_color(if r.latest {
+                                colors.accent
+                            } else {
+                                colors.muted
+                            })
                             .text_size(px(13.)),
                     )
                     .child(
@@ -151,7 +167,7 @@ impl Workspace {
                         })
                         .text_ellipsis_middle()
                         .text_size(px(12.))
-                        .text_color(rgb(MUTED)),
+                        .text_color(colors.muted),
                     ),
             );
         if matches!(r.kind, RecordKind::Version(_)) {
@@ -204,7 +220,7 @@ impl Workspace {
                 Button::new((action, i))
                     .small()
                     .label(action)
-                    .when(!restore, |b| b.ghost().text_color(rgb(WARN)))
+                    .when(!restore, |b| b.ghost().text_color(colors.danger))
                     .on_click(move |_, w, cx| {
                         w.close_dialog(cx);
                         let _ = weak.update(cx, |_, cx| {

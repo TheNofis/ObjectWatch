@@ -114,6 +114,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let weak = cx.weak_entity();
         w.open_dialog(cx, move |d, _, _| {
             let mut buttons = h_flex().pt_3().flex_wrap().gap_2();
@@ -202,7 +203,7 @@ impl Workspace {
                 for &(label, actions) in groups {
                     let mut group = h_flex().w_full().items_center().pt_2().gap_2().child(
                         text(label)
-                            .text_color(rgb(SUB))
+                            .text_color(colors.muted)
                             .text_size(px(13.))
                             .w(px(106.)),
                     );
@@ -227,7 +228,7 @@ impl Workspace {
                         .id("property-details")
                         .max_h(px(76.))
                         .overflow_y_scroll()
-                        .text_color(rgb(SUB))
+                        .text_color(colors.muted)
                         .child(description.clone()),
                 )
                 .child(buttons)

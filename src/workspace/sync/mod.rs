@@ -7,6 +7,7 @@ use tnengine::components::dialog::DialogButtonProps;
 
 impl Workspace {
     pub(super) fn sync_jobs(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         if self.comparing.is_some() {
             return;
         }
@@ -22,7 +23,7 @@ impl Workspace {
                 list = list.child(
                     div()
                         .py_2()
-                        .text_color(rgb(SUB))
+                        .text_color(colors.muted)
                         .child("Open two folders and choose Save this pair when comparing. Saved pairs run only when you start them."),
                 );
             }
@@ -37,14 +38,14 @@ impl Workspace {
                         .gap_3()
                         .py_2()
                         .border_b_1()
-                        .border_color(rgb(LINE))
+                        .border_color(colors.border)
                         .child(
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
                                 .gap_1()
                                 .child(text(from).text_ellipsis_middle())
-                                .child(text(format!("→  {to}")).text_ellipsis_middle().text_color(rgb(SUB))),
+                                .child(text(format!("→  {to}")).text_ellipsis_middle().text_color(colors.muted)),
                         )
                         .child(Button::new(("open-pair", i)).small().label("Compare…").on_click(move |_, w, cx| {
                             w.close_dialog(cx);
@@ -145,6 +146,7 @@ impl Workspace {
     }
 
     pub(super) fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         if let Some(task) = &self.comparing {
             task.abort();
             return;
@@ -181,14 +183,14 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .child(text(format!("From   {}", from.describe())).text_ellipsis_middle())
-                                .child(text(format!("To        {}", to.describe())).text_ellipsis_middle().text_color(rgb(AMBER))),
+                                .child(text(format!("To        {}", to.describe())).text_ellipsis_middle().text_color(colors.accent)),
                         )
                         .child(Button::new("swap-sync").label("Reverse").small().on_click(move |_, w, _| {
                             swapped.set(!swapped.get());
                             w.refresh()
                         })),
                 )
-                .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(format!(
+                .child(div().text_size(px(13.)).text_color(colors.muted).child(format!(
                     "Compares whole folders, ignoring filters. {hint} Reading equal-size files may incur download costs. No deletions."
                 )))
                 .when(!saved.contains(&pair), |el| el.child(check("save-sync", "Save this pair for manual sync", &save)));

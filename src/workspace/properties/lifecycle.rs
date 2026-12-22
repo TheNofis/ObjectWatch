@@ -18,6 +18,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let config = Arc::new(config);
         let weak = cx.weak_entity();
         w.open_dialog(cx, move |d, w, _| {
@@ -32,7 +33,7 @@ impl Workspace {
                     el.child(
                         div()
                             .py_3()
-                            .text_color(rgb(SUB))
+                            .text_color(colors.muted)
                             .child("No lifecycle rules. Add a rule to clean up incomplete uploads or expire old objects."),
                     )
                 });
@@ -40,13 +41,13 @@ impl Workspace {
                 let enabled = rule.status() == &ExpirationStatus::Enabled;
                 let name = rule.id().map(str::to_string).unwrap_or_else(|| format!("Rule {}", i + 1));
                 let scope = describe_rule(rule);
-                let mut row = h_flex().gap_3().py_3().border_t_1().border_color(rgb(LINE)).child(
+                let mut row = h_flex().gap_3().py_3().border_t_1().border_color(colors.border).child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_1()
                         .child(text(format!("{}  ·  {}", name, rule.status().as_str())))
-                        .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(scope.clone())),
+                        .child(div().text_size(px(13.)).text_color(colors.muted).child(scope.clone())),
                 );
                 for delete in [false, true] {
                     let t = t.clone();
@@ -67,7 +68,7 @@ impl Workspace {
                         Button::new((label, i))
                             .label(label)
                             .small()
-                            .when(delete, |b| b.ghost().text_color(rgb(WARN)))
+                            .when(delete, |b| b.ghost().text_color(colors.danger))
                             .on_click(move |_, w, cx| {
                                 let before = before.clone();
                                 let _ = weak.update(cx, |_, cx| {
@@ -91,7 +92,7 @@ impl Workspace {
             }
             d.width(px(680.))
                 .title("Lifecycle rules")
-                .child(text(t.uri()).text_color(rgb(SUB)))
+                .child(text(t.uri()).text_color(colors.muted))
                 .child(list)
                 .child(
                     h_flex()
@@ -106,6 +107,7 @@ impl Workspace {
     }
 
     fn new_rule(t: Target, config: Arc<Lifecycle>, w: &mut Window, cx: &mut Context<Self>) {
+        let colors = tokens(cx).colors;
         let name = input("", "Clean up drafts", false, w, cx);
         let prefix = input("", "drafts/", false, w, cx);
         let days = input("30", "Days", false, w, cx);
@@ -129,7 +131,7 @@ impl Workspace {
                 });
             let body = v_flex()
                 .gap_3()
-                .child(text(t.uri()).text_color(rgb(SUB)))
+                .child(text(t.uri()).text_color(colors.muted))
                 .child(choices)
                 .child(
                     h_flex()
@@ -145,12 +147,12 @@ impl Workspace {
                     el.child(
                         div()
                             .text_size(px(13.))
-                            .text_color(rgb(WARN))
+                            .text_color(colors.danger)
                             .child(EXPIRY_WARNING),
                     )
                 })
                 .when(!msg.is_empty(), |el| {
-                    el.child(text(msg).text_color(rgb(WARN)))
+                    el.child(text(msg).text_color(colors.danger))
                 })
                 .child(
                     Button::new("review-rule")

@@ -54,6 +54,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let colors = tokens(cx).colors;
         let editing = !original.id.is_empty();
         let form = Rc::new(form::Form::new(original, w, cx));
         let weak = cx.weak_entity();
@@ -65,7 +66,9 @@ impl Workspace {
             let msg = form.error.borrow().clone();
             let verifying = form.verifying();
             let available = if msg.is_empty() { 218. } else { 290. };
-            let body = form.body().max_h(w.viewport_size().height - px(available));
+            let body = form
+                .body(colors)
+                .max_h(w.viewport_size().height - px(available));
             d.confirm()
                 .width(px(554.))
                 .title(
@@ -87,7 +90,12 @@ impl Workspace {
                         .mt_2()
                         .overflow_y_scroll()
                         .max_h(px(64.));
-                    el.child(feedback.text_size(px(13.)).text_color(rgb(WARN)).child(msg))
+                    el.child(
+                        feedback
+                            .text_size(px(13.))
+                            .text_color(colors.danger)
+                            .child(msg),
+                    )
                 })
                 .when(editing && !verifying, |el| {
                     let profile = original.clone();
@@ -96,7 +104,7 @@ impl Workspace {
                         h_flex().pt_2().child(
                             Button::new("remove-profile")
                                 .ghost()
-                                .text_color(rgb(WARN))
+                                .text_color(colors.danger)
                                 .small()
                                 .disabled(form.pending.get())
                                 .label("Remove connection…")

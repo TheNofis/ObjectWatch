@@ -20,6 +20,7 @@ pub(in crate::workspace) fn local_path(dir: &std::path::Path) -> String {
 
 impl Workspace {
     pub(super) fn path_bar(&self, side: usize, cx: &Context<Self>) -> (Div, String) {
+        let colors = tokens(cx).colors;
         let pane = &self.panes[side];
         let loc = pane.location.as_ref();
         let active = self.active == side;
@@ -28,11 +29,13 @@ impl Workspace {
             .flex_shrink_0()
             .px_2()
             .gap_1()
-            .text_color(rgb(SUB))
+            .text_color(colors.muted)
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(colors.border)
             .when(active, |el| {
-                el.bg(rgb(PANEL)).border_b_2().border_color(rgb(AMBER))
+                el.bg(colors.surface)
+                    .border_b_2()
+                    .border_color(colors.accent)
             })
             .child(
                 tool(("back", side), I::ChevronLeft, "Back")
@@ -44,7 +47,7 @@ impl Workspace {
                     .disabled(loc.and_then(Location::parent).is_none())
                     .on_click(cx.listener(move |s, _, _, cx| s.up(side, cx))),
             )
-            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(rgb(LINE)));
+            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(colors.border));
         let mut footer_info = String::new();
         if let Some(loc) = loc {
             let (symbol, label) = match loc {
@@ -82,20 +85,20 @@ impl Workspace {
             let current = start..label.len();
             path = path
                 .child(
-                    navigation_button(("address", side), format!("Open location: {label}"))
+                    navigation_button(colors, ("address", side), format!("Open location: {label}"))
                         .gap_2()
                         .flex_1()
                         .min_w_0()
                         .px_1()
                         .h(px(32.))
                         .rounded_sm()
-                        .hover(|el| el.bg(rgb(HOVER)))
-                        .child(icon(symbol).when(active, |el| el.text_color(rgb(AMBER))))
+                        .hover(|el| el.bg(colors.hover))
+                        .child(icon(symbol).when(active, |el| el.text_color(colors.accent)))
                         .child(div().min_w_0().truncate().text_ellipsis_start().child(
                             StyledText::new(label).with_highlights([(
                                 current,
                                 HighlightStyle {
-                                    color: Some(rgb(INK).into()),
+                                    color: Some(colors.text),
                                     font_weight: Some(FontWeight::SEMIBOLD),
                                     ..Default::default()
                                 },

@@ -4,40 +4,33 @@ use tnengine::components::{
     scroll::ScrollableElement,
 };
 
-const CHOICES: [(Option<Protocol>, I, &str, &str, u32); 4] = [
-    (None, I::Cloud, "S3", "Object storage", SUB),
-    (
-        Some(Protocol::Sftp),
-        I::SquareTerminal,
-        "SFTP",
-        "Over SSH",
-        0xa7bce1,
-    ),
-    (
-        Some(Protocol::Ftps),
-        I::ShieldCheck,
-        "FTPS",
-        "Over TLS",
-        MINT,
-    ),
-    (Some(Protocol::Ftp), I::LockOpen, "FTP", "Unencrypted", WARN),
+const CHOICES: [(Option<Protocol>, I, &str, &str); 4] = [
+    (None, I::Cloud, "S3", "Object storage"),
+    (Some(Protocol::Sftp), I::SquareTerminal, "SFTP", "Over SSH"),
+    (Some(Protocol::Ftps), I::ShieldCheck, "FTPS", "Over TLS"),
+    (Some(Protocol::Ftp), I::LockOpen, "FTP", "Unencrypted"),
 ];
 
 impl Form {
-    fn protocol_picker(self: &Rc<Self>, selected: usize) -> RadioGroup {
+    fn protocol_picker(self: &Rc<Self>, colors: Colors, selected: usize) -> RadioGroup {
         let locked = !self.original.id.is_empty() || self.pending.get();
         let form = self.clone();
         let options =
             CHOICES
                 .into_iter()
                 .enumerate()
-                .map(|(i, (_, symbol, name, detail, color))| {
+                .map(|(i, (protocol, symbol, name, detail))| {
                     let active = i == selected;
-                    let icon = icon(symbol).size(px(19.)).text_color(rgb(if active {
-                        AMBER
+                    let color = match protocol {
+                        Some(Protocol::Ftp) => colors.danger,
+                        Some(Protocol::Ftps | Protocol::ImplicitFtps) => colors.success,
+                        _ => colors.muted,
+                    };
+                    let icon = icon(symbol).size(px(19.)).text_color(if active {
+                        colors.accent
                     } else {
                         color
-                    }));
+                    });
                     Radio::new(name)
                         .accessibility_label(format!("{name}, {detail}"))
                         .flex_1()
@@ -48,16 +41,16 @@ impl Form {
                         .py_3()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(PANEL))
+                        .border_color(colors.border)
+                        .bg(colors.surface)
                         .when(active, |el| {
-                            el.border_color(rgb(AMBER))
-                                .bg(rgb(0x393127))
-                                .text_color(rgb(AMBER))
+                            el.border_color(colors.accent)
+                                .bg(colors.selected)
+                                .text_color(colors.accent)
                         })
                         .when(locked && !active, |el| el.opacity(0.55))
                         .when(!locked && !active, |el| {
-                            el.cursor_pointer().hover(|el| el.bg(rgb(HOVER)))
+                            el.cursor_pointer().hover(|el| el.bg(colors.hover))
                         })
                         .child(
                             h_flex()
@@ -71,7 +64,7 @@ impl Form {
                                 .min_w_0()
                                 .whitespace_nowrap()
                                 .text_size(px(12.))
-                                .text_color(rgb(SUB))
+                                .text_color(colors.muted)
                                 .child(detail),
                         )
                 });
@@ -92,7 +85,7 @@ impl Form {
             })
     }
 
-    pub fn body(self: &Rc<Self>) -> Div {
+    pub fn body(self: &Rc<Self>, colors: Colors) -> Div {
         let selected = CHOICES
             .iter()
             .position(|(protocol, ..)| *protocol == self.protocol.get())
@@ -102,10 +95,10 @@ impl Form {
             .mr(-px(12.))
             .gap_3()
             .when(!self.verifying(), |el| {
-                el.child(self.protocol_picker(selected))
+                el.child(self.protocol_picker(colors, selected))
             })
             .child(
-                self.fields()
+                self.fields(colors)
                     .min_h_0()
                     .pl_1()
                     .pr_3()
