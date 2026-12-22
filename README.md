@@ -48,7 +48,9 @@ The binaries are unsigned. Your system may ask you to verify the publisher or bl
 
 ## Build from source
 
-ObjectWatch uses Rust, GPUI and gpui-component. Install [rustup](https://rustup.rs/) and the [native prerequisites](docs/development.md#build), then run
+ObjectWatch использует [TNEngine 0.2.0](vendor/README.md) на Rust и GPUI. Исходники движка входят в репозиторий. Язык и тему можно изменить в разделе **Interface / Интерфейс**. [Настройки и совместимость](docs/architecture.md#tnengine).
+
+Install [rustup](https://rustup.rs/) and the [native prerequisites](docs/development.md#build), then run
 
 ```sh
 git clone https://github.com/TheNofis/ObjectWatch.git

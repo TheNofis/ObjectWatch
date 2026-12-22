@@ -2,6 +2,35 @@
 
 ObjectWatch is a single desktop process. The default executable owns the windows, OS integration and Tokio runtime. A library in the same Cargo package owns storage, planning and transfer state. This keeps the queue usable in tests without linking the desktop stack. The [build guide](development.md#checks) covers both builds.
 
+## TNEngine
+
+[Точка входа](../src/main.rs) создаёт среду Tokio и передаёт запуск в `tnengine::Application`. Движок инициализирует GPUI, компоненты, значки, каталог Fluent и корневое представление. ObjectWatch задаёт идентификатор `ObjectWatch`, размер окна 1440 × 900, минимум 860 × 560, собственную строку заголовка и сочетания клавиш. [Рабочая область](../src/workspace/mod.rs) владеет вкладками, очередью, треем и обработчиками закрытия. При незавершённых записях и изменениях в редакторе действуют прежние проверки.
+
+На первом запуске используются английский язык, тёмная тема Graphite, янтарный акцент и текст 14 px. **Interface / Интерфейс** открывает страницу TNEngine на боковой панели или через меню **…**. Язык и оформление применяются сразу. Сброс на этой странице затрагивает только параметры движка. Тексты основных экранов находятся в [английском](../locales/en.ftl) и [русском](../locales/ru.ftl) каталогах. Часть специализированных диалогов S3, синхронизации и сообщений об ошибках пока отображается на английском.
+
+В системном каталоге конфигурации используются два отдельных файла.
+
+- `ObjectWatch/tn-settings.json` хранит язык и оформление. Движок управляет фоновыми записями и блокировкой `tn-settings.lock`.
+- `objectwatch/settings.json` сохраняет прежний формат профилей, закладок, заданий синхронизации, ограничения скорости и показа скрытых файлов. **Settings / Настройки** управляет параметрами передачи и отображения файлов. Учётные данные по-прежнему обслуживает системная связка ключей.
+
+В сборке без `desktop` библиотека работает без TNEngine и GPUI. [Снимок движка](../vendor/README.md) подключён через Cargo по относительному пути. Приложение использует экспорт GPUI из TNEngine. Прямая зависимость gpui-component включает грамматики подсветки редактора.
+
+### Проверка переноса в Linux
+
+Соберите приложение через `cargo build --locked`. Запустите его с временными домашним каталогом и настройками.
+
+```sh
+profile=$(mktemp -d)
+mkdir -p "$profile/Inbox" "$profile/Outbox"
+printf 'ObjectWatch\n' > "$profile/Inbox/check.txt"
+HOME="$profile" XDG_CONFIG_HOME="$profile/.config" XDG_CACHE_HOME="$profile/.cache" XDG_DATA_HOME="$profile/.local/share" ./target/debug/objectwatch
+```
+
+1. Выберите светлую тему и русский язык. Закройте приложение и повторите последнюю команду с тем же `profile`. Проверьте сохранение выбора и доступность настроек в окне 860 × 560.
+2. Откройте Inbox слева. Нажмите Tab, выберите «Этот компьютер» и откройте Outbox справа. Выберите check.txt слева и нажмите F5. Проверьте результат через `cmp "$profile/Inbox/check.txt" "$profile/Outbox/check.txt"`.
+3. Повторите F5. Выберите «Решить», затем «Оставить оба…» и «Передать». Убедитесь, что рядом с исходной копией появился check (copy).txt.
+4. Откройте файл через F4, измените строку и попробуйте закрыть вкладку. Отмените закрытие и убедитесь, что изменения остались в редакторе.
+
 ## Findings and decisions
 
 The review followed copy, move, sync, profile changes and shutdown from the GPUI handlers to the storage calls. A static dependency graph helped locate shared code. The findings below use the call sites and tests because graph inference can conflate unrelated types with the same name.
