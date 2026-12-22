@@ -6,9 +6,13 @@ impl Workspace {
         let source = &self.panes[self.active];
         let dest = &self.panes[1 - self.active];
         let label = match (&source.location, &dest.location) {
-            (Some(Location::Local(_)), Some(Location::S3(..) | Location::Files(..))) => "Upload",
-            (Some(Location::S3(..) | Location::Files(..)), Some(Location::Local(_))) => "Download",
-            _ => "Copy",
+            (Some(Location::Local(_)), Some(Location::S3(..) | Location::Files(..))) => {
+                tr(cx, "ow-upload")
+            }
+            (Some(Location::S3(..) | Location::Files(..)), Some(Location::Local(_))) => {
+                tr(cx, "ow-download")
+            }
+            _ => tr(cx, "ow-copy"),
         };
         let destination = dest
             .location
@@ -50,7 +54,7 @@ impl Workspace {
                                     .font_weight(FontWeight::BOLD),
                             )
                             .child(
-                                tool("sidebar", I::PanelLeft, "Toggle sidebar")
+                                tool("sidebar", I::PanelLeft, tr(cx, "ow-sidebar"))
                                     .text_color(colors.muted)
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         s.sidebar = !s.sidebar;
@@ -67,19 +71,26 @@ impl Workspace {
                             } else {
                                 I::ArrowLeft
                             })
-                            .label(label)
+                            .label(label.clone())
                             .disabled(!can_copy)
                             .when_some(destination.as_ref(), |button, path| {
-                                button.accessibility_label(format!("{label} to {path}"))
+                                button.accessibility_label(format!(
+                                    "{label} {} {path}",
+                                    tr(cx, "ow-to")
+                                ))
                             })
                             .tooltip(
-                                destination.unwrap_or_else(|| "Open a destination first".into()),
+                                destination.unwrap_or_else(|| tr(cx, "ow-destination").to_string()),
                             )
                             .on_click(cx.listener(|s, _, w, cx| s.copy_selection(false, w, cx))),
                     )
                     .when(show_destination, |el| {
-                        el.child(text("to").text_color(colors.muted))
-                            .child(text(dest.label()).max_w(px(220.)).text_ellipsis_middle())
+                        el.child(text(tr(cx, "ow-to")).text_color(colors.muted))
+                            .child(
+                                text(dest.label(catalog(cx)))
+                                    .max_w(px(220.))
+                                    .text_ellipsis_middle(),
+                            )
                     })
                     .child(div().w(px(1.)).h(px(20.)).mx_1().bg(colors.border))
                     .child(
@@ -87,9 +98,9 @@ impl Workspace {
                             .ghost()
                             .icon(I::FolderPlus)
                             .label(if source.location.as_ref().is_some_and(Location::is_root) {
-                                "New bucket"
+                                tr(cx, "ow-bucket")
                             } else {
-                                "New folder"
+                                tr(cx, "ow-folder")
                             })
                             .disabled(source.location.is_none())
                             .on_click(cx.listener(|s, _, w, cx| s.create(w, cx))),
@@ -98,7 +109,7 @@ impl Workspace {
                         Button::new("share")
                             .ghost()
                             .icon(I::Link)
-                            .label("Share link")
+                            .label(tr(cx, "ow-share"))
                             .disabled(!share)
                             .on_click(cx.listener(|s, _, w, cx| s.share(w, cx))),
                     )
@@ -115,15 +126,15 @@ impl Workspace {
                                 I::RefreshCw
                             })
                             .label(if self.comparing.is_some() {
-                                "Cancel comparison"
+                                tr(cx, "ow-cancel-compare")
                             } else {
-                                "Sync folders"
+                                tr(cx, "ow-sync")
                             })
                             .on_click(cx.listener(|s, _, w, cx| s.sync(w, cx))),
                     )
                     .child(div().flex_1())
                     .child(
-                        tool("actions", I::Ellipsis, "More actions")
+                        tool("actions", I::Ellipsis, tr(cx, "ow-actions"))
                             .on_click(cx.listener(|s, _, w, cx| s.actions(w, cx))),
                     ),
             )
@@ -155,14 +166,14 @@ impl Render for Workspace {
                         .gap_3()
                         .bg(colors.surface)
                         .child(text(if stopping {
-                            "Stopping after the current item…"
+                            tr(cx, "ow-stopping")
                         } else {
-                            "Deleting selection…"
+                            tr(cx, "ow-deleting")
                         }))
                         .child(
                             Button::new("stop-delete")
                                 .small()
-                                .label("Stop")
+                                .label(tr(cx, "ow-stop"))
                                 .disabled(stopping)
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     stop.store(true, Relaxed);
@@ -197,12 +208,12 @@ impl Render for Workspace {
                                     .text_size(px(13.))
                                     .child(msg),
                             )
-                            .child(tool("dismiss", I::X, "Dismiss").on_click(cx.listener(
-                                |s, _, _, cx| {
+                            .child(tool("dismiss", I::X, tr(cx, "ow-dismiss")).on_click(
+                                cx.listener(|s, _, _, cx| {
                                     s.notice = None;
                                     cx.notify()
-                                },
-                            ))),
+                                }),
+                            )),
                     )
                 },
             )

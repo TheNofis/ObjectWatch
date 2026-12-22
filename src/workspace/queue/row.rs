@@ -3,24 +3,24 @@ use objectwatch::transfer::{Job, Operation};
 use tnengine::components::progress::Progress as ProgressBar;
 use tnengine::components::tooltip::Tooltip;
 
-fn status(job: &Job, done: u64) -> &'static str {
+fn status(cx: &App, job: &Job, done: u64) -> SharedString {
     let size = job.task.item.size;
     match &job.state {
-        Status::Conflict => "File exists",
-        Status::Failed(_) => "Failed",
-        Status::Incomplete(_) => "Incomplete",
-        Status::Complete => "Complete",
-        Status::Skipped => "Skipped",
-        Status::Cancelled => "Cancelled",
-        _ if job.cancelling() => "Cancelling",
-        _ if job.paused() => "Paused",
-        Status::Queued => "Queued",
-        Status::Running if size > 0 && done >= size => "Finalizing",
+        Status::Conflict => tr(cx, "ow-exists"),
+        Status::Failed(_) => tr(cx, "ow-failed"),
+        Status::Incomplete(_) => tr(cx, "ow-incomplete"),
+        Status::Complete => tr(cx, "ow-complete"),
+        Status::Skipped => tr(cx, "ow-skipped"),
+        Status::Cancelled => tr(cx, "ow-cancelled"),
+        _ if job.cancelling() => tr(cx, "ow-cancelling"),
+        _ if job.paused() => tr(cx, "ow-paused"),
+        Status::Queued => tr(cx, "ow-queued"),
+        Status::Running if size > 0 && done >= size => tr(cx, "ow-finishing"),
         Status::Running => match job.operation() {
-            Operation::Upload => "Uploading",
-            Operation::Download => "Downloading",
-            Operation::Move => "Moving",
-            Operation::Copy => "Copying",
+            Operation::Upload => tr(cx, "ow-uploading"),
+            Operation::Download => tr(cx, "ow-downloading"),
+            Operation::Move => tr(cx, "ow-moving"),
+            Operation::Copy => tr(cx, "ow-copying"),
         },
     }
 }
@@ -64,7 +64,11 @@ impl Workspace {
                     tool(
                         ("pause", i),
                         if paused { I::Play } else { I::Pause },
-                        if paused { "Resume" } else { "Pause" },
+                        if paused {
+                            tr(cx, "ow-resume")
+                        } else {
+                            tr(cx, "ow-pause")
+                        },
                     )
                     .on_click(cx.listener(move |s, _, _, cx| s.toggle(Some(i), cx))),
                 )
@@ -72,17 +76,19 @@ impl Workspace {
             .when(
                 !self.history && !job.cancelling() && !matches!(job.state, Status::Incomplete(_)),
                 |el| {
-                    el.child(tool(("cancel", i), I::X, "Cancel").on_click(cx.listener(
-                        move |s, _, _, cx| {
-                            s.transfers.cancel(i);
-                            s.pump(cx)
-                        },
-                    )))
+                    el.child(
+                        tool(("cancel", i), I::X, tr(cx, "tn-cancel")).on_click(cx.listener(
+                            move |s, _, _, cx| {
+                                s.transfers.cancel(i);
+                                s.pump(cx)
+                            },
+                        )),
+                    )
                 },
             )
             .when(job.state == Status::Cancelled, |el| {
                 el.child(
-                    tool(("retry", i), I::RotateCw, "Retry")
+                    tool(("retry", i), I::RotateCw, tr(cx, "ow-retry"))
                         .on_click(cx.listener(move |s, _, _, cx| s.retry(i, Retry::Restart, cx))),
                 )
             })
@@ -162,7 +168,7 @@ impl Workspace {
                     .when(job.state == Status::Running && !paused, |el| {
                         el.text_color(colors.text)
                     })
-                    .child(text(status(job, done))),
+                    .child(text(status(cx, job, done))),
             )
             .child(
                 h_flex()
@@ -173,9 +179,9 @@ impl Workspace {
                             Button::new(("resolve", i))
                                 .small()
                                 .label(if job.state == Status::Conflict {
-                                    "Resolve"
+                                    tr(cx, "ow-resolve")
                                 } else {
-                                    "Details"
+                                    tr(cx, "ow-details")
                                 })
                                 .on_click(cx.listener(move |s, _, w, cx| s.resolve(i, w, cx))),
                         )

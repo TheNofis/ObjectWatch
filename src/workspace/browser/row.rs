@@ -113,16 +113,20 @@ impl Workspace {
                 },
                 move |_, _, _, cx| cx.new(|_| Preview(name.clone())),
             )
-            .context_menu(move |mut menu, _, _| {
-                for action in [
-                    if kind == Kind::File { "Edit" } else { "Open" },
-                    "Open in new tab",
-                    "Copy to other pane",
-                    "Move to other pane",
-                    "Rename",
-                    "Share link",
-                    "Properties",
-                    "Delete",
+            .context_menu(move |mut menu, _, cx| {
+                for (action, label) in [
+                    if kind == Kind::File {
+                        ("Edit", tr(cx, "ow-edit"))
+                    } else {
+                        ("Open", tr(cx, "ow-open"))
+                    },
+                    ("Open in new tab", tr(cx, "ow-new-tab")),
+                    ("Copy to other pane", tr(cx, "ow-copy-other")),
+                    ("Move to other pane", tr(cx, "ow-move-other")),
+                    ("Rename", tr(cx, "ow-rename")),
+                    ("Share link", tr(cx, "ow-share")),
+                    ("Properties", tr(cx, "ow-properties")),
+                    ("Delete", tr(cx, "ow-delete")),
                 ] {
                     if (action == "Share link" && (!remote || kind != Kind::File))
                         || (action == "Open in new tab" && kind == Kind::File)
@@ -132,7 +136,7 @@ impl Workspace {
                         continue;
                     }
                     let view = view.clone();
-                    menu = menu.item(PopupMenuItem::new(action).on_click(move |_, w, cx| {
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
                         let _ = view.update(cx, |s, cx| {
                             if s.panes[side].revision != revision
                                 || !s.panes[side].selected.contains(&index)

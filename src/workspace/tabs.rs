@@ -59,13 +59,15 @@ impl Tabs {
 }
 
 impl Pane {
-    pub(super) fn label(&self) -> String {
+    pub(super) fn label(&self, messages: &Catalog) -> String {
         if let Some(doc) = &self.editor {
             return doc.item.name.clone();
         }
         match &self.location {
-            None => "New tab".into(),
-            Some(Location::Local(p)) if dirs::home_dir().as_ref() == Some(p) => "Home".into(),
+            None => messages.text("ow-tab-name"),
+            Some(Location::Local(p)) if dirs::home_dir().as_ref() == Some(p) => {
+                messages.text("ow-home")
+            }
             Some(Location::Local(p)) => p
                 .file_name()
                 .unwrap_or(p.as_os_str())
@@ -154,7 +156,7 @@ impl Workspace {
             .max_width(px(186.))
             .on_click(cx.listener(move |s, i: &usize, w, cx| s.select_tab(side, *i, false, w, cx)));
         for (i, pane) in tabs.pages.iter().enumerate() {
-            let label = pane.label();
+            let label = pane.label(catalog(cx));
             let name = pane
                 .location
                 .as_ref()
@@ -164,7 +166,8 @@ impl Workspace {
             if let Some(doc) = &pane.editor {
                 let mut title = doc.path();
                 if doc.dirty {
-                    title.push_str(" · Modified");
+                    title.push_str(" · ");
+                    title.push_str(&tr(cx, "ow-date"));
                     tab = tab.prefix(
                         div()
                             .size(px(14.))
@@ -184,12 +187,12 @@ impl Workspace {
                 } else {
                     "close-right"
                 };
-                tab = tab.suffix(tool((key, i), I::X, "Close tab").on_click(cx.listener(
-                    move |s, _, w, cx| {
+                tab = tab.suffix(tool((key, i), I::X, tr(cx, "ow-close-tab")).on_click(
+                    cx.listener(move |s, _, w, cx| {
                         cx.stop_propagation();
                         s.select_tab(side, i, true, w, cx)
-                    },
-                )));
+                    }),
+                ));
             }
             bar = bar.child(tab);
         }
@@ -199,10 +202,12 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use super::english;
     use super::{Entry, Kind, Location, Pane, Tabs, editor::Document};
 
     #[test]
     fn editor_tabs_follow_the_file_path_and_can_close_after_their_folder() {
+        let messages = english();
         let mut tabs = Tabs::default();
         let folder = Location::Local("project".into());
         let item = Entry {
@@ -214,7 +219,7 @@ mod tests {
             ..Pane::default()
         });
         tabs.index = 1;
-        assert_eq!(tabs.label(), "main.rs");
+        assert_eq!(tabs.label(&messages), "main.rs");
         assert!(tabs.location.is_none());
         assert_eq!(tabs.editor_index(&folder, "main.rs"), Some(1));
         assert_eq!(tabs.editor_index(&folder, "lib.rs"), None);
@@ -223,14 +228,15 @@ mod tests {
             None
         );
         tabs.close(0);
-        assert_eq!(tabs.label(), "main.rs");
+        assert_eq!(tabs.label(&messages), "main.rs");
         tabs.close(0);
-        assert_eq!(tabs.label(), "New tab");
+        assert_eq!(tabs.label(&messages), "New tab");
         assert!(tabs.editor.is_none());
     }
 
     #[test]
     fn destination_label_follows_the_selected_tab() {
+        let messages = english();
         let mut tabs = Tabs::default();
         for folder in ["exports", "Загрузки"] {
             tabs.pages.push(Pane {
@@ -241,9 +247,9 @@ mod tests {
             });
         }
         tabs.index = 2;
-        assert_eq!(tabs.label(), "Загрузки");
+        assert_eq!(tabs.label(&messages), "Загрузки");
         tabs.close(2);
-        assert_eq!(tabs.label(), "exports");
+        assert_eq!(tabs.label(&messages), "exports");
     }
 
     #[test]

@@ -1,14 +1,15 @@
 use super::*;
 
-pub(in crate::workspace) fn local_path(dir: &std::path::Path) -> String {
+pub(in crate::workspace) fn local_path(cx: &App, dir: &std::path::Path) -> String {
     dirs::home_dir()
         .and_then(|h| dir.strip_prefix(h).ok())
         .map(|p| {
             if p.as_os_str().is_empty() {
-                "Home".into()
+                tr(cx, "ow-home").to_string()
             } else {
                 format!(
-                    "Home / {}",
+                    "{} / {}",
+                    tr(cx, "ow-home"),
                     p.display()
                         .to_string()
                         .replace(std::path::MAIN_SEPARATOR, " / ")
@@ -38,12 +39,12 @@ impl Workspace {
                     .border_color(colors.accent)
             })
             .child(
-                tool(("back", side), I::ChevronLeft, "Back")
+                tool(("back", side), I::ChevronLeft, tr(cx, "ow-back"))
                     .disabled(pane.back.is_empty())
                     .on_click(cx.listener(move |s, _, _, cx| s.go_back(side, cx))),
             )
             .child(
-                tool(("up", side), I::ArrowUp, "Parent folder")
+                tool(("up", side), I::ArrowUp, tr(cx, "ow-up"))
                     .disabled(loc.and_then(Location::parent).is_none())
                     .on_click(cx.listener(move |s, _, _, cx| s.up(side, cx))),
             )
@@ -52,8 +53,8 @@ impl Workspace {
         if let Some(loc) = loc {
             let (symbol, label) = match loc {
                 Location::Local(dir) => {
-                    footer_info = "Local".into();
-                    (I::HardDrive, local_path(dir))
+                    footer_info = tr(cx, "ow-local").to_string();
+                    (I::HardDrive, local_path(cx, dir))
                 }
                 Location::Files(server, dir) => {
                     let settings = server.settings();
@@ -85,47 +86,53 @@ impl Workspace {
             let current = start..label.len();
             path = path
                 .child(
-                    navigation_button(colors, ("address", side), format!("Open location: {label}"))
-                        .gap_2()
-                        .flex_1()
-                        .min_w_0()
-                        .px_1()
-                        .h(px(32.))
-                        .rounded_sm()
-                        .hover(|el| el.bg(colors.hover))
-                        .child(icon(symbol).when(active, |el| el.text_color(colors.accent)))
-                        .child(div().min_w_0().truncate().text_ellipsis_start().child(
-                            StyledText::new(label).with_highlights([(
-                                current,
-                                HighlightStyle {
-                                    color: Some(colors.text),
-                                    font_weight: Some(FontWeight::SEMIBOLD),
-                                    ..Default::default()
-                                },
-                            )]),
-                        ))
-                        .on_click(cx.listener(move |s, _, w, cx| s.address(side, w, cx))),
+                    navigation_button(
+                        colors,
+                        ("address", side),
+                        format!("{}: {label}", tr(cx, "ow-address")),
+                    )
+                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .px_1()
+                    .h(px(32.))
+                    .rounded_sm()
+                    .hover(|el| el.bg(colors.hover))
+                    .child(icon(symbol).when(active, |el| el.text_color(colors.accent)))
+                    .child(div().min_w_0().truncate().text_ellipsis_start().child(
+                        StyledText::new(label).with_highlights([(
+                            current,
+                            HighlightStyle {
+                                color: Some(colors.text),
+                                font_weight: Some(FontWeight::SEMIBOLD),
+                                ..Default::default()
+                            },
+                        )]),
+                    ))
+                    .on_click(cx.listener(move |s, _, w, cx| s.address(side, w, cx))),
                 )
                 .when(
                     matches!(loc, Location::S3(_, b, _) if !b.is_empty()),
                     |el| {
-                        el.child(tool(("bucket", side), I::Info, "Bucket settings").on_click(
-                            cx.listener(move |s, _, w, cx| s.bucket_settings(side, w, cx)),
-                        ))
+                        el.child(
+                            tool(("bucket", side), I::Info, tr(cx, "ow-bucket-settings")).on_click(
+                                cx.listener(move |s, _, w, cx| s.bucket_settings(side, w, cx)),
+                            ),
+                        )
                     },
                 )
                 .child(
-                    tool(("filter", side), I::Search, "Search or filter")
+                    tool(("filter", side), I::Search, tr(cx, "ow-filter"))
                         .on_click(cx.listener(move |s, _, w, cx| s.filter(side, w, cx))),
                 )
                 .child(
-                    tool(("refresh", side), I::RefreshCw, "Refresh")
+                    tool(("refresh", side), I::RefreshCw, tr(cx, "ow-refresh"))
                         .on_click(cx.listener(move |s, _, _, cx| s.reload(side, cx))),
                 );
         } else {
-            path = path.child(text("Choose a location").flex_1().px_1());
+            path = path.child(text(tr(cx, "ow-choose")).flex_1().px_1());
         }
-        path = path.child(tool(("new-tab", side), I::Plus, "Open a new tab").on_click(
+        path = path.child(tool(("new-tab", side), I::Plus, tr(cx, "ow-tab")).on_click(
             cx.listener(move |s, _, w, cx| {
                 s.new_tab(side, s.panes[side].location.clone(), cx);
                 s.focus.focus(w, cx)

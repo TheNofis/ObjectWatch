@@ -2,7 +2,8 @@ use super::*;
 use objectwatch::transfer::QueueSummary;
 use tnengine::components::tab::{Tab, TabBar};
 
-fn footer(colors: Colors, totals: QueueSummary, attention: usize) -> Div {
+fn footer(cx: &App, totals: QueueSummary, attention: usize) -> Div {
+    let colors = tokens(cx).colors;
     let QueueSummary {
         running,
         queued,
@@ -22,30 +23,26 @@ fn footer(colors: Colors, totals: QueueSummary, attention: usize) -> Div {
         .text_size(px(12.))
         .text_color(colors.muted)
         .child(
-            text(format!("{running} active"))
+            text(counted(catalog(cx), "ow-active", running))
                 .text_color(colors.text)
                 .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(text(format!("{queued} queued")))
+        .child(text(counted(catalog(cx), "ow-waiting", queued)))
         .when(paused_count > 0, |el| {
-            el.child(text(format!("{paused_count} paused")))
+            el.child(text(counted(catalog(cx), "ow-on-hold", paused_count)))
         })
         .when(attention > 0, |el| {
             el.child(
-                text(if attention == 1 {
-                    "1 needs attention".into()
-                } else {
-                    format!("{attention} need attention")
-                })
-                .text_color(colors.danger),
+                text(counted(catalog(cx), "ow-attention", attention)).text_color(colors.danger),
             )
         })
         .child(div().flex_1())
-        .child(text(format!("Upload  {}/s", bytes(up))))
-        .child(text(format!("Download  {}/s", bytes(down))))
+        .child(text(format!("↑ {}/s", bytes(up))))
+        .child(text(format!("↓ {}/s", bytes(down))))
 }
 
-fn headings(colors: Colors, width: Pixels, compact: bool) -> Div {
+fn headings(cx: &App, width: Pixels, compact: bool) -> Div {
+    let colors = tokens(cx).colors;
     h_flex()
         .h(px(32.))
         .flex_shrink_0()
@@ -57,13 +54,13 @@ fn headings(colors: Colors, width: Pixels, compact: bool) -> Div {
         .text_size(px(12.))
         .text_color(colors.muted)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(text("File name").flex_1())
-        .child(text("Route").w(width))
-        .child(text("Status").w(px(STATUS_WIDTH)))
-        .child(text("Progress").w(width))
+        .child(text(tr(cx, "ow-filename")).flex_1())
+        .child(text(tr(cx, "ow-route")).w(width))
+        .child(text(tr(cx, "ow-status")).w(px(STATUS_WIDTH)))
+        .child(text(tr(cx, "ow-progress")).w(width))
         .when(!compact, |el| {
-            el.child(text("Speed").w(px(100.)).text_right())
-                .child(text("ETA").w(px(72.)).text_right())
+            el.child(text(tr(cx, "ow-speed")).w(px(100.)).text_right())
+                .child(text(tr(cx, "ow-eta")).w(px(72.)).text_right())
         })
         .child(div().w(px(60.)))
 }
@@ -83,12 +80,12 @@ impl Workspace {
                     .underline()
                     .small()
                     .selected_index(usize::from(self.history))
-                    .child(
-                        Tab::new()
-                            .prefix(icon(I::ArrowRightLeft))
-                            .label(format!("Transfers ({count})")),
-                    )
-                    .child(Tab::new().label("History"))
+                    .child(Tab::new().prefix(icon(I::ArrowRightLeft)).label(counted(
+                        catalog(cx),
+                        "ow-transfers",
+                        count,
+                    )))
+                    .child(Tab::new().label(tr(cx, "ow-history")))
                     .on_click(cx.listener(|s, index: &usize, _, cx| {
                         s.history = *index == 1;
                         s.collapsed = false;
@@ -101,7 +98,7 @@ impl Workspace {
                     Button::new("skip-conflicts")
                         .small()
                         .ghost()
-                        .label(format!("Skip {conflicts} conflicts"))
+                        .label(counted(catalog(cx), "ow-skip", conflicts))
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.transfers.skip(None);
                             s.pump(cx);
@@ -113,7 +110,7 @@ impl Workspace {
                     Button::new("clear-history")
                         .small()
                         .ghost()
-                        .label("Clear history")
+                        .label(tr(cx, "ow-clear-history"))
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.transfers.clear_history();
                             cx.notify();
@@ -125,7 +122,11 @@ impl Workspace {
                     Button::new("pause-all")
                         .small()
                         .icon(if paused { I::Play } else { I::Pause })
-                        .label(if paused { "Resume all" } else { "Pause all" })
+                        .label(if paused {
+                            tr(cx, "ow-resume-all")
+                        } else {
+                            tr(cx, "ow-pause-all")
+                        })
                         .on_click(cx.listener(|s, _, _, cx| s.toggle(None, cx))),
                 )
             })
@@ -137,7 +138,7 @@ impl Workspace {
                     } else {
                         I::ChevronDown
                     },
-                    "Toggle transfer queue",
+                    tr(cx, "ow-queue"),
                 )
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.collapsed = !s.collapsed;
@@ -166,17 +167,17 @@ impl Workspace {
         let indices = self.transfers.ids(self.history).collect::<Vec<_>>();
         if indices.is_empty() {
             let message = if self.history {
-                "No completed transfers"
+                tr(cx, "ow-empty-history")
             } else if self.panes.iter().any(|pane| pane.location.is_none()) {
-                "Open a location in each pane to transfer files."
+                tr(cx, "ow-open-both")
             } else if self
                 .panes
                 .iter()
                 .any(|pane| pane.location.as_ref().is_some_and(Location::is_root))
             {
-                "Open a bucket to transfer files."
+                tr(cx, "ow-open-bucket")
             } else {
-                "Select files and press F5, or drag them to the other pane."
+                tr(cx, "ow-f5")
             };
             return queue.h(px(96.)).child(
                 h_flex()
@@ -203,8 +204,8 @@ impl Workspace {
         .min_h_0();
         queue
             .h(px(if short { 200. } else { 323. }))
-            .child(headings(colors, width, compact))
+            .child(headings(cx, width, compact))
             .child(content)
-            .child(footer(colors, totals, self.transfers.attention()))
+            .child(footer(cx, totals, self.transfers.attention()))
     }
 }

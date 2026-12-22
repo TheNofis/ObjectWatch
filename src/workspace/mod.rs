@@ -36,17 +36,36 @@ use tnengine::components::{
 };
 use tnengine::gpui::{prelude::*, *};
 
-use tnengine::ui::{Colors, tokens};
+use tnengine::core::i18n::{Catalog, FluentArgs};
+use tnengine::ui::{Colors, Translations, tokens, tr};
+
+fn catalog(cx: &App) -> &Catalog {
+    &cx.global::<Translations>().0
+}
+
+fn counted(messages: &Catalog, key: &str, count: usize) -> String {
+    let mut args = FluentArgs::new();
+    args.set("count", count);
+    messages.format(key, Some(&args))
+}
+
+#[cfg(test)]
+fn english() -> Catalog {
+    let mut messages = Catalog::new(&[("en", crate::EN), ("ru", crate::RU)]).unwrap();
+    messages.select(Some("en"));
+    messages
+}
 
 fn icon(name: I) -> Icon {
     Icon::new(name).size(px(17.))
 }
-fn tool(id: impl Into<ElementId>, name: I, label: &'static str) -> Button {
+fn tool(id: impl Into<ElementId>, name: I, label: impl Into<SharedString>) -> Button {
+    let label = label.into();
     Button::new(id)
         .ghost()
         .small()
         .icon(icon(name))
-        .accessibility_label(label)
+        .accessibility_label(label.clone())
         .tooltip(label)
 }
 fn text(s: impl Into<SharedString>) -> Div {

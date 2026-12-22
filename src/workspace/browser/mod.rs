@@ -67,7 +67,10 @@ impl Workspace {
             .text_size(px(12.))
             .text_color(colors.muted)
             .font_weight(FontWeight::SEMIBOLD);
-        for (i, label) in ["Name", "Size", "Modified"].into_iter().enumerate() {
+        for (i, label) in [tr(cx, "ow-name"), tr(cx, "ow-size"), tr(cx, "ow-date")]
+            .into_iter()
+            .enumerate()
+        {
             if i == 2 && compact {
                 continue;
             }
@@ -75,7 +78,7 @@ impl Workspace {
                 navigation_button(
                     colors,
                     (if side == 0 { "sort-l" } else { "sort-r" }, i),
-                    format!("Sort by {label}"),
+                    format!("{} {label}", tr(cx, "ow-sort")),
                 )
                 .when(i == 0, |el| el.flex_1())
                 .when(i > 0, |el| {
@@ -85,7 +88,7 @@ impl Workspace {
                 .gap_1()
                 .h_full()
                 .hover(|el| el.text_color(colors.text))
-                .when(i == 0, |el| el.child(label))
+                .when(i == 0, |el| el.child(label.clone()))
                 .when(i == pane.sort, |el| {
                     el.text_color(colors.text).child(
                         icon(if pane.descending {
@@ -129,17 +132,19 @@ impl Workspace {
             empty = empty
                 .child(icon(I::Cloud).size(px(32.)))
                 .child(
-                    text("Open a folder or connect to a server")
+                    div()
+                        .text_center()
+                        .child(tr(cx, "ow-start"))
                         .text_color(colors.text)
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .when(self.sidebar && !self.settings.profiles.is_empty(), |el| {
-                    el.child(text("Saved connections are in the sidebar.").text_size(px(13.)))
+                    el.child(text(tr(cx, "ow-saved-servers")).text_size(px(13.)))
                 })
                 .child(
                     Button::new(("start", side))
                         .primary()
-                        .label("Add connection")
+                        .label(tr(cx, "ow-add"))
                         .icon(I::Plus)
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.active = side;
@@ -150,7 +155,7 @@ impl Workspace {
                     Button::new(("pick-local", side))
                         .ghost()
                         .icon(I::FolderOpen)
-                        .label("Open local folder")
+                        .label(tr(cx, "ow-local-folder"))
                         .on_click(cx.listener(move |s, _, w, cx| s.choose_local(side, w, cx))),
                 );
         } else if let Some(err) = &pane.error {
@@ -160,7 +165,7 @@ impl Workspace {
                         .gap_2()
                         .text_color(colors.danger)
                         .child(icon(I::TriangleAlert))
-                        .child("Couldn’t load this location"),
+                        .child(tr(cx, "ow-load-error")),
                 )
                 .child(
                     div()
@@ -173,18 +178,18 @@ impl Workspace {
                 )
                 .child(
                     Button::new(("retry-list", side))
-                        .label("Try again")
+                        .label(tr(cx, "tn-retry"))
                         .on_click(cx.listener(move |s, _, _, cx| s.reload(side, cx))),
                 );
         } else {
             let (symbol, message) = if pane.loading.is_some() {
-                (I::RefreshCw, "Loading items…")
+                (I::RefreshCw, tr(cx, "ow-loading"))
             } else if !pane.filter.is_empty() {
-                (I::Search, "No matches. Try a different filter.")
+                (I::Search, tr(cx, "ow-no-matches"))
             } else if loc.is_some_and(Location::is_root) {
-                (I::Cylinder, "No buckets in this connection")
+                (I::Cylinder, tr(cx, "ow-no-buckets"))
             } else {
-                (I::FolderOpen, "This folder is empty")
+                (I::FolderOpen, tr(cx, "ow-empty"))
             };
             empty = empty.child(icon(symbol).size(px(24.))).child(message);
         }
@@ -265,12 +270,12 @@ impl Workspace {
                         .child(icon(I::Search))
                         .child(text(pane.filter.clone()).flex_1())
                         .child(
-                            tool(("reset", side), I::X, "Clear filter").on_click(cx.listener(
-                                move |s, _, _, cx| {
+                            tool(("reset", side), I::X, tr(cx, "ow-clear-filter")).on_click(
+                                cx.listener(move |s, _, _, cx| {
                                     s.panes[side].filter.clear();
                                     s.reload(side, cx)
-                                },
-                            )),
+                                }),
+                            ),
                         ),
                 )
             })
@@ -290,7 +295,7 @@ impl Workspace {
                         .border_color(colors.border)
                         .text_size(px(12.))
                         .text_color(colors.muted)
-                        .child(text(pane.summary()).flex_shrink_0().when(
+                        .child(text(pane.summary(catalog(cx))).flex_shrink_0().when(
                             !pane.selected.is_empty(),
                             |el| {
                                 el.font_weight(FontWeight::SEMIBOLD).text_color(if active {

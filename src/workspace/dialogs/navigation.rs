@@ -117,22 +117,19 @@ impl Workspace {
         );
         let weak = cx.weak_entity();
         let error = Rc::new(Cell::new(false));
-        w.open_alert_dialog(cx, move |d, _, _| {
+        w.open_alert_dialog(cx, move |d, _, cx| {
             let weak = weak.clone();
             let hidden = hidden.clone();
             let limit = limit.clone();
             let error = error.clone();
             d.confirm()
-                .title("Settings")
-                .child(check("hidden", "Show hidden local files", &hidden))
-                .child(field(
-                    "Speed per transfer in KB/s · 0 for unlimited",
-                    &limit,
-                ))
+                .title(tr(cx, "tn-settings"))
+                .child(check("hidden", tr(cx, "ow-hidden"), &hidden))
+                .child(field(tr(cx, "ow-limit"), &limit))
                 .when(error.get(), |el| {
-                    el.child(text("Enter a non-negative whole number").text_color(colors.danger))
+                    el.child(text(tr(cx, "ow-number")).text_color(colors.danger))
                 })
-                .button_props(DialogButtonProps::default().ok_text("Save"))
+                .button_props(DialogButtonProps::default().ok_text(tr(cx, "ow-save")))
                 .on_ok(move |_, w, cx| {
                     let Some(rate) = limit
                         .read(cx)

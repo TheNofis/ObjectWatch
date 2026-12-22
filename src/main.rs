@@ -9,6 +9,8 @@ use tnengine::{
 };
 use workspace::Workspace;
 
+const EN: &str = include_str!("../locales/en.ftl");
+const RU: &str = include_str!("../locales/ru.ftl");
 const APP_ID: &str = "ObjectWatch";
 
 fn defaults() -> Preferences {
@@ -31,6 +33,8 @@ fn main() -> anyhow::Result<()> {
         .id(APP_ID)
         .version(env!("CARGO_PKG_VERSION"))
         .defaults(defaults())
+        .locale("en", EN)
+        .locale("ru", RU)
         .size(1440., 900.)
         .min_size(860., 560.)
         .configure_window(|options, cx| {
@@ -55,6 +59,14 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_locales_cover_the_workspace_and_engine() {
+        let catalog = tnengine::core::i18n::Catalog::new(&[("en", EN), ("ru", RU)]).unwrap();
+        for language in ["ru", "en"] {
+            assert_eq!(catalog.missing(language), Vec::<&str>::new());
+        }
+    }
 
     #[test]
     fn first_launch_preserves_the_original_workspace_defaults() {

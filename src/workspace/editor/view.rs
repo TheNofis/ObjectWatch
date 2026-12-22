@@ -17,7 +17,7 @@ impl Workspace {
         let wrap = doc.buffer.as_ref().is_some_and(|b| b.wrap);
         let path = doc.path();
         let (symbol, folder) = match &doc.location {
-            Location::Local(dir) => (I::HardDrive, browser::path::local_path(dir)),
+            Location::Local(dir) => (I::HardDrive, browser::path::local_path(cx, dir)),
             Location::Files(..) => (I::Cloud, doc.location.describe()),
             Location::S3(..) => (I::Cylinder, doc.location.describe()),
         };
@@ -69,7 +69,7 @@ impl Workspace {
                         ),
                 )
                 .child(
-                    tool(("find", side), I::Search, "Find in file")
+                    tool(("find", side), I::Search, tr(cx, "ow-find"))
                         .disabled(doc.buffer.is_none())
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.focus_tab(side, w, cx);
@@ -83,7 +83,7 @@ impl Workspace {
                         })),
                 )
                 .child(
-                    tool(("wrap", side), I::TextWrap, "Toggle word wrap")
+                    tool(("wrap", side), I::TextWrap, tr(cx, "ow-wrap"))
                         .disabled(doc.buffer.is_none())
                         .when(wrap, |el| el.text_color(colors.accent))
                         .on_click(cx.listener(move |s, _, w, cx| {
@@ -101,23 +101,27 @@ impl Workspace {
                         })),
                 )
                 .child(
-                    tool(("reload-editor", side), I::RefreshCw, "Reload file")
-                        .disabled(busy)
-                        .on_click(cx.listener(move |s, _, w, cx| s.reload_editor(side, w, cx))),
+                    tool(
+                        ("reload-editor", side),
+                        I::RefreshCw,
+                        tr(cx, "ow-reload-file"),
+                    )
+                    .disabled(busy)
+                    .on_click(cx.listener(move |s, _, w, cx| s.reload_editor(side, w, cx))),
                 )
                 .child(
                     Button::new(("save-editor", side))
                         .small()
                         .primary()
                         .icon(I::Save)
-                        .label("Save")
+                        .label(tr(cx, "ow-save"))
                         .disabled(busy || !doc.dirty)
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.save_editor(side, AfterSave::Stay, w, cx)
                         })),
                 )
                 .child(
-                    tool(("new-tab", side), I::Plus, "Open a new tab").on_click(cx.listener(
+                    tool(("new-tab", side), I::Plus, tr(cx, "ow-tab")).on_click(cx.listener(
                         move |s, _, w, cx| {
                             let location = s.panes[side]
                                 .editor
@@ -151,7 +155,7 @@ impl Workspace {
                     .child(
                         Button::new(("reload-error", side))
                             .small()
-                            .label("Reload")
+                            .label(tr(cx, "ow-reload"))
                             .disabled(busy)
                             .on_click(cx.listener(move |s, _, w, cx| s.reload_editor(side, w, cx))),
                     ),
@@ -164,23 +168,23 @@ impl Workspace {
                         .flex_1()
                         .justify_center()
                         .text_color(colors.muted)
-                        .child("Reading file…"),
+                        .child(tr(cx, "ow-reading")),
                 )
             });
         };
         let state = buffer.state.read(cx);
         let cursor = state.cursor_position();
         let (status, color) = if loading {
-            ("Reloading…", colors.muted)
+            (tr(cx, "ow-reloading"), colors.muted)
         } else if doc.saving {
-            ("Saving…", colors.muted)
+            (tr(cx, "ow-saving"), colors.muted)
         } else if doc.dirty {
-            ("Modified", colors.accent)
+            (tr(cx, "ow-date"), colors.accent)
         } else {
-            ("Saved", colors.success)
+            (tr(cx, "ow-saved"), colors.success)
         };
         let lang = match language(&doc.item.name) {
-            "text" => "Plain text".into(),
+            "text" => tr(cx, "ow-plain").to_string(),
             "javascript" => "JavaScript".into(),
             "typescript" => "TypeScript".into(),
             "python" => "Python".into(),
@@ -221,8 +225,10 @@ impl Workspace {
                 .text_color(colors.muted)
                 .child(text(status).text_color(color).flex_1())
                 .child(text(format!(
-                    "Ln {}, Col {}",
+                    "{} {}, {} {}",
+                    tr(cx, "ow-line"),
                     cursor.line + 1,
+                    tr(cx, "ow-column"),
                     cursor.character + 1
                 )))
                 .when(!compact, |el| el.child("UTF-8"))

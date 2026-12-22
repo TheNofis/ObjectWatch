@@ -38,7 +38,7 @@ fn side_item(
         )
 }
 
-fn heading(colors: Colors, label: &'static str) -> Div {
+fn heading(colors: Colors, label: SharedString) -> Div {
     h_flex()
         .mt_4()
         .mb_1()
@@ -71,31 +71,37 @@ impl Workspace {
             .id("side-list")
             .flex_1()
             .min_h_0()
-            .child(heading(colors, "Locations"))
+            .child(heading(colors, tr(cx, "ow-locations")))
             .child(
-                side_item(colors, "home", I::HardDrive, "This computer", at_home).on_click(
+                side_item(colors, "home", I::HardDrive, tr(cx, "ow-computer"), at_home).on_click(
                     cx.listener(move |s, _, _, cx| {
                         s.navigate(s.active, Location::Local(home.clone()), cx)
                     }),
                 ),
             )
             .child(
-                side_item(colors, "recent", I::ClockArrowLeft, "Recent", false)
-                    .on_click(cx.listener(|s, _, w, cx| s.recent(w, cx))),
+                side_item(
+                    colors,
+                    "recent",
+                    I::ClockArrowLeft,
+                    tr(cx, "ow-recent"),
+                    false,
+                )
+                .on_click(cx.listener(|s, _, w, cx| s.recent(w, cx))),
             )
             .child(
-                side_item(colors, "pick", I::FolderOpen, "Open folder…", false)
+                side_item(colors, "pick", I::FolderOpen, tr(cx, "ow-pick"), false)
                     .on_click(cx.listener(|s, _, w, cx| s.choose_local(s.active, w, cx))),
             )
             .child(
-                heading(colors, "Connections").child(
-                    tool("connection", I::Plus, "Add connection")
+                heading(colors, tr(cx, "ow-connections")).child(
+                    tool("connection", I::Plus, tr(cx, "ow-add"))
                         .on_click(cx.listener(|s, _, w, cx| s.connection(None, w, cx))),
                 ),
             );
         if self.settings.profiles.is_empty() {
             list = list.child(
-                side_item(colors, "add-first", I::Cloud, "Add connection", false)
+                side_item(colors, "add-first", I::Cloud, tr(cx, "ow-add"), false)
                     .on_click(cx.listener(|s, _, w, cx| s.connection(None, w, cx))),
             );
         }
@@ -131,8 +137,8 @@ impl Workspace {
             }
         }
         list = list.child(
-            heading(colors, "Bookmarks").child(
-                tool("bookmark", I::Star, "Bookmark current location")
+            heading(colors, tr(cx, "ow-bookmarks")).child(
+                tool("bookmark", I::Star, tr(cx, "ow-bookmark"))
                     .on_click(cx.listener(|s, _, _, cx| s.bookmark(cx))),
             ),
         );
@@ -162,9 +168,9 @@ impl Workspace {
                     "jobs",
                     I::RefreshCw,
                     if self.comparing.is_some() {
-                        "Cancel comparison"
+                        tr(cx, "ow-cancel-compare")
                     } else {
-                        "Sync jobs"
+                        tr(cx, "ow-jobs")
                     },
                     false,
                 )
@@ -182,16 +188,22 @@ impl Workspace {
                     colors,
                     "appearance",
                     I::Palette,
-                    tnengine::ui::tr(cx, "tn-appearance"),
+                    tr(cx, "ow-interface"),
                     false,
                 )
                 .mx(px(10.))
                 .on_click(|_, w, cx| Workspace::appearance(w, cx)),
             )
             .child(
-                side_item(colors, "settings", I::Settings2, "Settings", false)
-                    .mx(px(10.))
-                    .on_click(cx.listener(|s, _, w, cx| s.preferences(w, cx))),
+                side_item(
+                    colors,
+                    "settings",
+                    I::Settings2,
+                    tr(cx, "tn-settings"),
+                    false,
+                )
+                .mx(px(10.))
+                .on_click(cx.listener(|s, _, w, cx| s.preferences(w, cx))),
             )
     }
 
@@ -220,7 +232,7 @@ impl Workspace {
                 })),
             )
             .child(
-                tool(("edit", i), I::Ellipsis, "Edit connection").on_click(
+                tool(("edit", i), I::Ellipsis, tr(cx, "ow-edit-server")).on_click(
                     cx.listener(move |s, _, w, cx| s.connection(Some(edit.clone()), w, cx)),
                 ),
             )
@@ -267,7 +279,7 @@ impl Workspace {
                     .on_click(cx.listener(move |s, _, w, cx| s.visit(mark.clone(), w, cx))),
             )
             .child(
-                tool(("unmark", i), I::X, "Remove bookmark").on_click(cx.listener(
+                tool(("unmark", i), I::X, tr(cx, "ow-unmark")).on_click(cx.listener(
                     move |s, _, _, cx| {
                         let mut next = s.settings.clone();
                         next.bookmarks.retain(|b| b != &remove);

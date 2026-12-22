@@ -26,18 +26,23 @@ pub(super) fn input(
             .masked(masked)
     })
 }
-pub(super) fn field(label: &'static str, state: &Entity<InputState>) -> Div {
+pub(super) fn field(label: impl Into<SharedString>, state: &Entity<InputState>) -> Div {
+    let label = label.into();
     v_flex()
         .flex_1()
         .min_w_0()
         .gap_1()
-        .child(text(label).text_size(px(13.)))
+        .child(text(label.clone()).text_size(px(13.)))
         .child(Input::new(state).accessibility_id(label))
 }
-pub(super) fn check(id: &'static str, label: &'static str, flag: &Rc<Cell<bool>>) -> Checkbox {
+pub(super) fn check(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    flag: &Rc<Cell<bool>>,
+) -> Checkbox {
     let flag = flag.clone();
     Checkbox::new(id)
-        .label(label)
+        .label(label.into())
         .checked(flag.get())
         .on_click(move |checked, w, _| {
             flag.set(*checked);
@@ -146,37 +151,34 @@ impl Workspace {
 
     pub(super) fn appearance(w: &mut Window, cx: &mut App) {
         w.open_dialog(cx, |dialog, window, cx| {
-            dialog
-                .title(tnengine::ui::tr(cx, "tn-appearance"))
-                .width(px(740.))
-                .child(
-                    div()
-                        .id("interface-settings")
-                        .max_h(window.viewport_size().height - px(180.))
-                        .overflow_y_scroll()
-                        .pr_3()
-                        .child(tnengine::shell::settings::standard_page(cx)),
-                )
+            dialog.title(tr(cx, "ow-interface")).width(px(740.)).child(
+                div()
+                    .id("interface-settings")
+                    .max_h(window.viewport_size().height - px(180.))
+                    .overflow_y_scroll()
+                    .pr_3()
+                    .child(tnengine::shell::settings::standard_page(cx)),
+            )
         });
     }
 
     pub(super) fn actions(&self, w: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.weak_entity();
         let editing = self.panes[self.active].editor.is_some();
-        w.open_dialog(cx, move |d, _, _| {
+        w.open_dialog(cx, move |d, _, cx| {
             let mut list = v_flex().gap_1();
-            for action in [
-                "Add connection",
-                "Open folder",
-                "Copy to other pane",
-                "Move to other pane",
-                "Rename",
-                "Properties",
-                "Share link",
-                "Delete",
-                "Appearance",
-                "Settings",
-                "Quit",
+            for (action, label) in [
+                ("Add connection", tr(cx, "ow-add")),
+                ("Open folder", tr(cx, "ow-open-folder")),
+                ("Copy to other pane", tr(cx, "ow-copy-other")),
+                ("Move to other pane", tr(cx, "ow-move-other")),
+                ("Rename", tr(cx, "ow-rename")),
+                ("Properties", tr(cx, "ow-properties")),
+                ("Share link", tr(cx, "ow-share")),
+                ("Delete", tr(cx, "ow-delete")),
+                ("Appearance", tr(cx, "ow-interface")),
+                ("Settings", tr(cx, "tn-settings")),
+                ("Quit", tr(cx, "ow-quit")),
             ] {
                 if editing
                     && matches!(
@@ -191,7 +193,7 @@ impl Workspace {
                     continue;
                 }
                 let weak = weak.clone();
-                list = list.child(Button::new(action).label(action).ghost().on_click(
+                list = list.child(Button::new(action).label(label).ghost().on_click(
                     move |_, w, cx| {
                         w.close_dialog(cx);
                         let _ = weak.update(cx, |s, cx| match action {
@@ -210,7 +212,7 @@ impl Workspace {
                     },
                 ));
             }
-            d.title("Actions").width(px(340.)).child(list)
+            d.title(tr(cx, "ow-menu")).width(px(340.)).child(list)
         });
     }
 }

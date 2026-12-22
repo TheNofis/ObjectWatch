@@ -19,14 +19,14 @@ pub(super) struct Pane {
 }
 
 impl Pane {
-    pub(super) fn summary(&self) -> String {
+    pub(super) fn summary(&self, messages: &Catalog) -> String {
         if self.error.is_some() || self.loading.is_some() {
             return String::new();
         }
         if self.selected.is_empty() {
-            return quantity(self.rows.len() as u64, "item");
+            return counted(messages, "ow-items", self.rows.len());
         }
-        let selected = format!("{} selected", self.selected.len());
+        let selected = counted(messages, "ow-selected", self.selected.len());
         let mut total = 0;
         for &i in &self.selected {
             let entry = &self.rows[i];
@@ -204,6 +204,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{BTreeSet, Entry, Kind, Pane, PendingRead};
+    use super::{Catalog, english};
 
     #[tokio::test]
     async fn closing_a_tab_aborts_its_pending_read() {
@@ -232,13 +233,22 @@ mod tests {
             ],
             ..Pane::default()
         };
-        assert_eq!(pane.summary(), "2 items");
+        let mut messages = english();
+        // Fluent изолирует подставленные числа от направления окружающего текста.
+        let summary = |pane: &Pane, messages: &Catalog| {
+            pane.summary(messages).replace(['\u{2068}', '\u{2069}'], "")
+        };
+        assert_eq!(summary(&pane, &messages), "2 items");
         pane.selected.insert(0);
-        assert_eq!(pane.summary(), "1 selected  ·  2.4 KB");
+        assert_eq!(summary(&pane, &messages), "1 selected  ·  2.4 KB");
         pane.selected.insert(1);
-        assert_eq!(pane.summary(), "2 selected");
+        assert_eq!(summary(&pane, &messages), "2 selected");
+        messages.select(Some("ru"));
+        assert_eq!(summary(&pane, &messages), "Выбрано 2");
+        pane.selected.clear();
+        assert_eq!(summary(&pane, &messages), "2 элемента");
         pane.error = Some("Offline".into());
-        assert!(pane.summary().is_empty());
+        assert!(pane.summary(&messages).is_empty());
     }
 
     #[test]
