@@ -32,14 +32,14 @@ impl Workspace {
             return false;
         };
         if doc.saving {
-            self.warn("Wait for the file to finish saving", cx);
+            self.warn(tr(cx, "ow-wait-save").to_string(), cx);
             return true;
         }
         if !doc.dirty {
             return false;
         }
         if page.loading.is_some() {
-            self.warn("Wait for the file to finish reloading", cx);
+            self.warn(tr(cx, "ow-wait-reload").to_string(), cx);
             return true;
         }
         if w.has_active_dialog(cx) {
@@ -49,12 +49,12 @@ impl Workspace {
         let revision = page.revision;
         self.select_tab(side, index, false, w, cx);
         let weak = cx.weak_entity();
-        w.open_dialog(cx, move |dialog, _, _| {
+        w.open_dialog(cx, move |dialog, _, cx| {
             let discard = weak.clone();
             let save = weak.clone();
             dialog
                 .width(px(470.))
-                .title("Save changes?")
+                .title(tr(cx, "ow-save-question"))
                 .child(
                     div()
                         .id("unsaved-path")
@@ -68,43 +68,49 @@ impl Workspace {
                         .gap_2()
                         .child(
                             Button::new("cancel")
-                                .label("Cancel")
+                                .label(tr(cx, "tn-cancel"))
                                 .on_click(|_, w, cx| w.close_dialog(cx)),
                         )
                         .child(div().flex_1())
-                        .child(Button::new("discard").danger().label("Discard").on_click(
-                            move |_, w, cx| {
-                                w.close_dialog(cx);
-                                let _ = discard.update(cx, |s, cx| {
-                                    if s.panes[side].index != index
-                                        || s.panes[side].revision != revision
-                                    {
-                                        return;
-                                    }
-                                    s.panes[side].editor.as_mut().unwrap().dirty = false;
-                                    s.select_tab(side, index, true, w, cx);
-                                    if quit {
-                                        s.quit(w, cx);
-                                    }
-                                });
-                            },
-                        ))
-                        .child(Button::new("save").primary().label("Save").on_click(
-                            move |_, w, cx| {
-                                w.close_dialog(cx);
-                                let _ = save.update(cx, |s, cx| {
-                                    if s.panes[side].revision != revision {
-                                        return;
-                                    }
-                                    let after = if quit {
-                                        AfterSave::Quit
-                                    } else {
-                                        AfterSave::Close
-                                    };
-                                    s.save_editor(side, after, w, cx);
-                                });
-                            },
-                        )),
+                        .child(
+                            Button::new("discard")
+                                .danger()
+                                .label(tr(cx, "ow-discard"))
+                                .on_click(move |_, w, cx| {
+                                    w.close_dialog(cx);
+                                    let _ = discard.update(cx, |s, cx| {
+                                        if s.panes[side].index != index
+                                            || s.panes[side].revision != revision
+                                        {
+                                            return;
+                                        }
+                                        s.panes[side].editor.as_mut().unwrap().dirty = false;
+                                        s.select_tab(side, index, true, w, cx);
+                                        if quit {
+                                            s.quit(w, cx);
+                                        }
+                                    });
+                                }),
+                        )
+                        .child(
+                            Button::new("save")
+                                .primary()
+                                .label(tr(cx, "ow-save"))
+                                .on_click(move |_, w, cx| {
+                                    w.close_dialog(cx);
+                                    let _ = save.update(cx, |s, cx| {
+                                        if s.panes[side].revision != revision {
+                                            return;
+                                        }
+                                        let after = if quit {
+                                            AfterSave::Quit
+                                        } else {
+                                            AfterSave::Close
+                                        };
+                                        s.save_editor(side, after, w, cx);
+                                    });
+                                }),
+                        ),
                 )
         });
         true

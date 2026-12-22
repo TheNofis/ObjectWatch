@@ -25,12 +25,18 @@ fn status(cx: &App, job: &Job, done: u64) -> SharedString {
     }
 }
 
-fn route(i: usize, transfer: &Transfer, width: Pixels) -> impl IntoElement {
+fn route(cx: &App, i: usize, transfer: &Transfer, width: Pixels) -> impl IntoElement {
     let route = format!(
-        "From  {}\nTo  {}",
+        "{}  {}\n{}  {}",
+        tr(cx, "ow-from"),
         transfer.from.describe(),
+        tr(cx, "ow-target"),
         transfer.to.describe()
     );
+    let label = |location: &Location| match location {
+        Location::Local(_) => tr(cx, "ow-local"),
+        _ => location.label().to_owned().into(),
+    };
     h_flex()
         .id(("route", i))
         .w(width)
@@ -41,13 +47,13 @@ fn route(i: usize, transfer: &Transfer, width: Pixels) -> impl IntoElement {
                 .build(window, cx)
         })
         .child(
-            text(transfer.from.label().to_owned())
+            text(label(&transfer.from))
                 .min_w(px(40.))
                 .text_ellipsis_middle(),
         )
         .child(icon(I::ArrowRight).size(px(14.)).flex_shrink_0())
         .child(
-            text(transfer.to.label().to_owned())
+            text(label(&transfer.to))
                 .min_w(px(40.))
                 .text_ellipsis_middle(),
         )
@@ -154,7 +160,7 @@ impl Workspace {
                             .text_ellipsis_middle(),
                     ),
             )
-            .child(route(i, transfer, width))
+            .child(route(cx, i, transfer, width))
             .child(
                 h_flex()
                     .w(px(STATUS_WIDTH))

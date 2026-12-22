@@ -10,7 +10,7 @@ const STATUS_WIDTH: f32 = 104.;
 impl Workspace {
     pub(super) fn enqueue(&mut self, files: Vec<Transfer>, cx: &mut Context<Self>) {
         if files.is_empty() {
-            self.notice = Some(("No changes to transfer".into(), false));
+            self.notice = Some((tr(cx, "ow-no-changes").to_string(), false));
             cx.notify();
             return;
         }
@@ -22,7 +22,7 @@ impl Workspace {
             .flat_map(|f| [&f.from, &f.to])
             .any(|loc| !self.is_current(loc.profile()))
         {
-            return self.warn("Connection changed. Select the files again", cx);
+            return self.warn(tr(cx, "ow-changed").to_string(), cx);
         }
         self.transfers.enqueue(files);
         self.start(cx);
@@ -45,10 +45,7 @@ impl Workspace {
                     if quitting && !s.transfers.closing() {
                         s.collapsed = false;
                         s.history = false;
-                        s.warn(
-                            "Could not stop cleanly. Check transfer details before quitting",
-                            cx,
-                        );
+                        s.warn(tr(cx, "ow-check-quit").to_string(), cx);
                     }
                     s.pump(cx);
                     if !s.transfers.running() && !s.transfers.closing() {
@@ -64,11 +61,7 @@ impl Workspace {
             return;
         }
         if let Some(tray) = &self.tray {
-            tray.update(
-                active,
-                self.transfers.all_paused(),
-                self.transfers.attention(),
-            );
+            tray.update(&self.transfers, cx);
         }
         if !self.ticking && self.transfers.running() {
             self.ticking = true;
@@ -105,15 +98,15 @@ impl Workspace {
             pane.location.clone(),
             self.panes[1 - self.active].location.clone(),
         ) else {
-            return self.warn("Open two locations to transfer files", cx);
+            return self.warn(tr(cx, "ow-need-two").to_string(), cx);
         };
         let items = pane.selection();
         if items.is_empty() {
-            return self.warn("Select files or folders first", cx);
+            return self.warn(tr(cx, "ow-select-files").to_string(), cx);
         }
         let count = items.len();
         let copy = move |s: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-            s.notice = Some(("Preparing transfers…".into(), false));
+            s.notice = Some((tr(cx, "ow-preparing").to_string(), false));
             s.task(
                 plan(
                     from.clone(),
@@ -131,19 +124,18 @@ impl Workspace {
             cx.notify();
         };
         if move_source {
-            let count = quantity(count as u64, "item");
             let dest = self.panes[1 - self.active]
                 .location
                 .as_ref()
                 .unwrap()
                 .describe();
             Self::confirm(
-                format!("Move {count}?"),
+                counted(catalog(cx), "ow-move-question", count),
                 (
-                    "Each source file will be deleted after copying. Empty folders are removed when the whole move succeeds.",
-                    format!("To  {dest}"),
+                    tr(cx, "ow-move-detail"),
+                    format!("{}  {dest}", tr(cx, "ow-target")),
                 ),
-                "Move",
+                tr(cx, "ow-move"),
                 true,
                 w,
                 cx,
@@ -156,7 +148,7 @@ impl Workspace {
 
     pub(super) fn external(&mut self, side: usize, paths: &[PathBuf], cx: &mut Context<Self>) {
         let Some(dest) = self.panes[side].location.clone() else {
-            return self.warn("Choose a destination first", cx);
+            return self.warn(tr(cx, "ow-need-destination").to_string(), cx);
         };
         self.task(
             objectwatch::transfer::external(paths.to_vec(), dest, self.settings.show_hidden),

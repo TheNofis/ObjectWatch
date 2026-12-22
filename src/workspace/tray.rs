@@ -7,6 +7,8 @@ use tray_icon::{
 pub(super) struct Tray {
     icon: TrayIcon,
     pause: MenuItem,
+    show: MenuItem,
+    quit: MenuItem,
 }
 
 impl Tray {
@@ -23,9 +25,9 @@ impl Tray {
         }
         let size = image.size(0);
         let icon = TrayImage::from_rgba(pixels, size.width.0 as u32, size.height.0 as u32)?;
-        let show = MenuItem::with_id("show", "Show ObjectWatch", true, None);
-        let pause = MenuItem::with_id("toggle", "Pause all", false, None);
-        let quit = MenuItem::with_id("quit", "Quit ObjectWatch", true, None);
+        let show = MenuItem::with_id("show", tr(cx, "ow-show"), true, None);
+        let pause = MenuItem::with_id("toggle", tr(cx, "ow-pause-all"), false, None);
+        let quit = MenuItem::with_id("quit", tr(cx, "ow-quit-app"), true, None);
         let menu = Menu::with_items(&[&show, &pause, &quit])?;
         let icon = TrayIconBuilder::new()
             .with_tooltip("ObjectWatch")
@@ -55,16 +57,41 @@ impl Tray {
             }
         })
         .detach();
-        Ok(Self { icon, pause })
+        cx.observe_global::<Translations>(|workspace, cx| {
+            if let Some(tray) = &workspace.tray {
+                tray.show.set_text(tr(cx, "ow-show").as_ref());
+                tray.quit.set_text(tr(cx, "ow-quit-app").as_ref());
+                tray.update(&workspace.transfers, cx);
+            }
+        })
+        .detach();
+        Ok(Self {
+            icon,
+            pause,
+            show,
+            quit,
+        })
     }
 
-    pub fn update(&self, count: usize, paused: bool, attention: usize) {
+    pub fn update(&self, transfers: &Queue, cx: &App) {
+        let count = transfers.active();
+        let paused = transfers.all_paused();
+        let attention = transfers.attention();
         self.pause.set_enabled(count > 0);
-        self.pause
-            .set_text(if paused { "Resume all" } else { "Pause all" });
-        let mut tooltip = format!("ObjectWatch · {}", quantity(count as u64, "transfer"));
+        self.pause.set_text(if paused {
+            tr(cx, "ow-resume-all").to_string()
+        } else {
+            tr(cx, "ow-pause-all").to_string()
+        });
+        let mut tooltip = format!(
+            "ObjectWatch · {}",
+            counted(catalog(cx), "ow-transfers", count)
+        );
         if attention > 0 {
-            tooltip.push_str(&format!(" · Needs attention  {attention}"));
+            tooltip.push_str(&format!(
+                " · {}",
+                counted(catalog(cx), "ow-attention", attention)
+            ));
         }
         let _ = self.icon.set_tooltip(Some(tooltip));
     }
@@ -77,11 +104,11 @@ impl Workspace {
         }
         w.activate_window();
         let message = if self.deleting.is_some() {
-            "Wait for deletion to finish or stop it before quitting"
+            tr(cx, "ow-wait-delete")
         } else {
-            "Wait for pending changes to finish before quitting"
+            tr(cx, "ow-wait-writes")
         };
-        self.warn(message, cx);
+        self.warn(message.to_string(), cx);
         true
     }
 
@@ -91,10 +118,7 @@ impl Workspace {
         }
         if self.transfers.active() > 0 {
             w.minimize_window();
-            self.notice = Some((
-                "Transfers are still running. Choose Quit to cancel them.".into(),
-                false,
-            ));
+            self.notice = Some((tr(cx, "ow-background").to_string(), false));
             cx.notify();
             return false;
         }
@@ -111,12 +135,9 @@ impl Workspace {
         }
         w.activate_window();
         Self::confirm(
-            "Cancel transfers and quit?",
-            (
-                "",
-                "Incomplete transfers will be stopped. Completed files will be kept.".into(),
-            ),
-            "Cancel transfers and quit",
+            tr(cx, "ow-quit-question"),
+            ("", tr(cx, "ow-quit-warning").to_string()),
+            tr(cx, "ow-quit-confirm"),
             true,
             w,
             cx,

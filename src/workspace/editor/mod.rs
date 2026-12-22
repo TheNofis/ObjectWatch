@@ -82,7 +82,7 @@ impl Workspace {
             return;
         };
         if item.kind != Kind::File {
-            return self.warn("Select one file to edit", cx);
+            return self.warn(tr(cx, "ow-select-edit").to_string(), cx);
         }
         if let Some(index) = tabs.editor_index(location, &item.name) {
             return self.select_tab(side, index, false, w, cx);
@@ -156,9 +156,9 @@ impl Workspace {
         }
         let revision = self.panes[side].revision;
         Self::confirm(
-            "Reload file?",
-            ("Reloading will discard your unsaved changes.", doc.path()),
-            "Reload",
+            tr(cx, "ow-reload-question"),
+            (tr(cx, "ow-reload-warning"), doc.path()),
+            tr(cx, "ow-reload"),
             true,
             w,
             cx,
@@ -189,10 +189,7 @@ impl Workspace {
                     && other.location.same_folder(&doc.location)
             })
         }) {
-            return self.warn(
-                "The other pane is saving this file. Wait for it to finish",
-                cx,
-            );
+            return self.warn(tr(cx, "ow-other-save").to_string(), cx);
         }
         let Some(buffer) = &doc.buffer else { return };
         let revision = pane.revision;
