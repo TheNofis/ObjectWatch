@@ -17,13 +17,6 @@ use pane::Pane;
 use tasks::PendingRead;
 
 use anyhow::{Context as _, Result, ensure};
-use gpui::{prelude::*, *};
-use gpui_component::{
-    Disableable, Icon, Sizable, TitleBar, WindowExt,
-    button::{Button, ButtonVariants},
-    h_flex, v_flex,
-};
-use gpui_kit_assets::IconName as I;
 use objectwatch::{
     model::{Bookmark, Entry, Keys, Kind, Profile, Settings, validate_name},
     storage::{Connection, Location, error_message},
@@ -35,6 +28,13 @@ use std::{
     sync::{Arc, atomic::Ordering::Relaxed},
     time::Duration,
 };
+use tnengine::assets::IconName as I;
+use tnengine::components::{
+    Disableable, Icon, Sizable, TitleBar, WindowExt,
+    button::{Button, ButtonVariants},
+    h_flex, v_flex,
+};
+use tnengine::gpui::{prelude::*, *};
 
 pub const BG: u32 = 0x141619;
 pub const INK: u32 = 0xf1eee8;

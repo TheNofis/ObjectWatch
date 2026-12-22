@@ -1,7 +1,7 @@
 use super::dialogs::{check, field, input};
 use super::*;
-use gpui_component::dialog::DialogButtonProps;
 use std::{cell::Cell, rc::Rc};
+use tnengine::components::dialog::DialogButtonProps;
 
 impl Workspace {
     pub(super) fn filter(&self, side: usize, w: &mut Window, cx: &mut Context<Self>) {

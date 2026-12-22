@@ -1,5 +1,5 @@
 use super::*;
-use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
+use tnengine::components::menu::{ContextMenuExt, PopupMenuItem};
 
 struct Preview(String);
 impl Render for Preview {

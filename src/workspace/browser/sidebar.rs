@@ -1,5 +1,5 @@
 use super::*;
-use gpui_component::scroll::ScrollableElement;
+use tnengine::components::scroll::ScrollableElement;
 
 fn side_item(
     id: impl Into<ElementId>,

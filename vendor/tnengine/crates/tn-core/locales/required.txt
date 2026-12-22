@@ -1,0 +1,22 @@
+# Сообщения, которые выбирает код по состоянию или типу ошибки.
+tn-form-required
+tn-form-email
+tn-form-mismatch
+tn-form-too-short
+tn-form-too-long
+tn-form-integer
+tn-save-failed
+tn-read-only
+tn-recovered
+tn-error
+tn-no-results
+tn-loading
+tn-update-integrity
+tn-update-unsupported
+tn-update-write
+tn-update-limit
+tn-update-missing
+tn-update-network
+tn-update-invalid
+tn-update-busy
+tn-update-failed

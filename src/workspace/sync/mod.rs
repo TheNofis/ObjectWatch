@@ -1,9 +1,9 @@
 mod review;
 use super::dialogs::check;
 use super::*;
-use gpui_component::dialog::DialogButtonProps;
 use objectwatch::transfer::plan;
 use std::{cell::Cell, rc::Rc};
+use tnengine::components::dialog::DialogButtonProps;
 
 impl Workspace {
     pub(super) fn sync_jobs(&self, w: &mut Window, cx: &mut Context<Self>) {

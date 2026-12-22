@@ -1,6 +1,6 @@
 use super::*;
-use gpui_component::input::{Editor, GutterStyle};
-use gpui_component::tooltip::Tooltip;
+use tnengine::components::input::{Editor, GutterStyle};
+use tnengine::components::tooltip::Tooltip;
 
 impl Workspace {
     pub(in crate::workspace) fn editor_view(

@@ -3,14 +3,14 @@ mod navigation;
 mod share;
 
 use super::*;
-use gpui_component::button::ButtonVariant;
-use gpui_component::{
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use tnengine::components::button::ButtonVariant;
+use tnengine::components::{
     checkbox::Checkbox,
     dialog::DialogButtonProps,
     input::{Input, InputState},
 };
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 
 pub(super) fn input(
     value: &str,

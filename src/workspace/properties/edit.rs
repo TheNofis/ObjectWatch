@@ -1,8 +1,8 @@
 use super::*;
 use crate::workspace::dialogs::{field, input};
-use gpui_component::{dialog::DialogButtonProps, input::Input};
 use objectwatch::storage::s3::{Archive, Tags};
 use std::{cell::RefCell, rc::Rc};
+use tnengine::components::{dialog::DialogButtonProps, input::Input};
 
 impl Workspace {
     pub(super) fn archive_dialog(
@@ -12,8 +12,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         use aws_sdk_s3::types::{ArchiveStatus, StorageClass, Tier};
-        use gpui_component::radio::{Radio, RadioGroup};
         use std::cell::Cell;
+        use tnengine::components::radio::{Radio, RadioGroup};
         let temporary = archive.class != StorageClass::IntelligentTiering;
         let expedited = archive.class != StorageClass::DeepArchive
             && archive.status != Some(ArchiveStatus::DeepArchiveAccess);

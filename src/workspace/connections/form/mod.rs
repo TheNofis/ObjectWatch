@@ -6,7 +6,7 @@ mod server;
 mod sftp;
 
 use super::*;
-use gpui_component::input::InputState;
+use tnengine::components::input::InputState;
 
 type Field = Entity<InputState>;
 

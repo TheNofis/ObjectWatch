@@ -1,0 +1,32 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+tnengine = { path = "crates/tnengine" }
+tn-core = { path = "crates/tn-core" }
+tn-ui = { path = "crates/tn-ui" }
+tn-shell = { path = "crates/tn-shell" }
+tn-update = { path = "crates/tn-update" }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui-base = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
+gpui-component = "=1.0.0"
+gpui-kit-assets = "=1.0.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+
+[profile.dev]
+debug = 0
+incremental = false

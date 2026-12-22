@@ -3,11 +3,11 @@ mod form;
 
 use super::dialogs::{check, field, input};
 use super::*;
-use gpui_component::dialog::DialogButtonProps;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+use tnengine::components::dialog::DialogButtonProps;
 
 use objectwatch::{
     model::{Protocol, ServerSettings},

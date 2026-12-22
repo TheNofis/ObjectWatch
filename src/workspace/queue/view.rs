@@ -1,6 +1,6 @@
 use super::*;
-use gpui_component::tab::{Tab, TabBar};
 use objectwatch::transfer::QueueSummary;
+use tnengine::components::tab::{Tab, TabBar};
 
 fn footer(totals: QueueSummary, attention: usize) -> Div {
     let QueueSummary {

@@ -1,7 +1,7 @@
 use super::*;
-use gpui_component::progress::Progress as ProgressBar;
-use gpui_component::tooltip::Tooltip;
 use objectwatch::transfer::{Job, Operation};
+use tnengine::components::progress::Progress as ProgressBar;
+use tnengine::components::tooltip::Tooltip;
 
 fn status(job: &Job, done: u64) -> &'static str {
     let size = job.task.item.size;

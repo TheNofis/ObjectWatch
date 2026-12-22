@@ -1,6 +1,6 @@
 use super::*;
-use gpui_component::tab::{Tab, TabBar};
 use std::ops::{Deref, DerefMut};
+use tnengine::components::tab::{Tab, TabBar};
 
 pub(super) struct Tabs {
     pub pages: Vec<Pane>,

@@ -10,22 +10,21 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:embed-resource", "dep:gpui", "dep:gpui-component", "dep:gpui-kit-assets", "dep:gpui_platform", "dep:tray-icon"]
+desktop = ["dep:embed-resource", "dep:gpui", "dep:gpui-component", "dep:tnengine", "dep:tray-icon"]
 
 [dependencies]
 anyhow = "1"
 aws-config = "1"
 aws-sdk-s3 = "1"
 dirs = "7"
-gpui = { version = "0.3", optional = true }
-gpui-component = { version = "1", optional = true, features = [
+gpui = { version = "=0.3.0", optional = true }
+gpui-component = { version = "=1.0.0", optional = true, features = [
     "tree-sitter", "tree-sitter-bash", "tree-sitter-css", "tree-sitter-html",
     "tree-sitter-javascript", "tree-sitter-markdown", "tree-sitter-python",
     "tree-sitter-rust", "tree-sitter-sql", "tree-sitter-toml",
     "tree-sitter-typescript", "tree-sitter-yaml",
 ] }
-gpui-kit-assets = { version = "1", optional = true }
-gpui_platform = { version = "0.3", features = ["wayland", "x11"], optional = true }
+tnengine = { path = "vendor/tnengine/crates/tnengine", version = "=0.2.0", optional = true }
 jiff = "1"
 mime_guess = "2"
 russh = "0.66"
@@ -45,3 +44,7 @@ embed-resource = { version = "3", optional = true }
 
 [profile.dev]
 debug = 0
+
+[workspace]
+resolver = "3"
+exclude = ["vendor/tnengine"]

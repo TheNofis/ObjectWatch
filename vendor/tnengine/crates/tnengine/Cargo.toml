@@ -1,0 +1,18 @@
+[package]
+name = "tnengine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+tn-core.workspace = true
+tn-ui.workspace = true
+tn-shell.workspace = true
+
+[features]
+updates = ["tn-shell/updates"]
+desktop = ["tn-shell/desktop"]

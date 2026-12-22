@@ -1,6 +1,6 @@
 use super::*;
-use gpui_component::checkbox::Checkbox;
 use std::cell::RefCell;
+use tnengine::components::checkbox::Checkbox;
 
 impl Workspace {
     pub(super) fn review(files: Vec<Transfer>, w: &mut Window, cx: &mut Context<Self>) {

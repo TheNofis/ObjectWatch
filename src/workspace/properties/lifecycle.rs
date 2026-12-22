@@ -1,12 +1,12 @@
 use super::*;
 use crate::workspace::dialogs::{check, field, input};
 use aws_sdk_s3::types::ExpirationStatus;
-use gpui_component::radio::{Radio, RadioGroup};
 use objectwatch::storage::s3::{Lifecycle, describe_rule};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+use tnengine::components::radio::{Radio, RadioGroup};
 
 const EXPIRY_WARNING: &str =
     "Existing objects may already qualify. Expiration can permanently delete data.";

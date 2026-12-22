@@ -1,5 +1,5 @@
 use super::*;
-use gpui_component::{
+use tnengine::components::{
     radio::{Radio, RadioGroup},
     scroll::ScrollableElement,
 };

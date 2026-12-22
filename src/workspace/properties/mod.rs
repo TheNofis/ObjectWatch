@@ -7,8 +7,8 @@ mod records;
 mod versions;
 
 use super::*;
-use gpui_component::input::{Textarea, TextareaState};
 use objectwatch::storage::{PREVIEW_LIMIT, s3::Target};
+use tnengine::components::input::{Textarea, TextareaState};
 
 impl Workspace {
     fn read_only(

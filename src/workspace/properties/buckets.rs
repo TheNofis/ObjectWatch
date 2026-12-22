@@ -1,9 +1,9 @@
 use super::*;
 use crate::workspace::dialogs::{check, field, input};
 use aws_sdk_s3::types::ServerSideEncryption;
-use gpui_component::radio::{Radio, RadioGroup};
 use objectwatch::storage::s3::Encryption;
 use std::{cell::Cell, rc::Rc};
+use tnengine::components::radio::{Radio, RadioGroup};
 
 impl Workspace {
     pub(super) fn review_change<F: Future<Output = Result<()>> + Send + 'static>(

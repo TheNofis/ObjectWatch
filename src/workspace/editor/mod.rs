@@ -2,11 +2,11 @@ mod close;
 mod view;
 
 use super::*;
-use gpui_component::{
+use objectwatch::storage::{EDIT_LIMIT, TextFile};
+use tnengine::components::{
     highlighter::Language,
     input::{EditorState, InputEvent, Rope, TextDecoration},
 };
-use objectwatch::storage::{EDIT_LIMIT, TextFile};
 
 pub(super) struct Document {
     pub location: Location,
