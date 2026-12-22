@@ -11,7 +11,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open folder".into()),
+            prompt: Some(tr(cx, "ow-open-folder")),
         });
         cx.spawn(async move |this, cx| {
             let result = receiver.await.unwrap_or_else(|e| Err(e.into()));
@@ -38,15 +38,15 @@ impl Workspace {
             return;
         };
         let (label, value) = match &loc {
-            Location::Local(p) => ("Absolute folder path", p.display().to_string()),
-            Location::Files(_, path) => ("Absolute server path", path.clone()),
-            Location::S3(_, b, p) => ("Bucket and prefix or S3 URI", format!("{b}/{p}")),
+            Location::Local(p) => (tr(cx, "ow-absolute"), p.display().to_string()),
+            Location::Files(_, path) => (tr(cx, "ow-server-path"), path.clone()),
+            Location::S3(_, b, p) => (tr(cx, "ow-prefix"), format!("{b}/{p}")),
         };
         Self::prompt(
-            "Go to folder",
+            tr(cx, "ow-go"),
             label,
             &value,
-            "Open",
+            tr(cx, "ow-open"),
             w,
             cx,
             move |s, value, cx| {
@@ -82,7 +82,7 @@ impl Workspace {
     pub(in crate::workspace) fn recent(&self, w: &mut Window, cx: &mut Context<Self>) {
         let recent = self.recent.clone();
         let weak = cx.weak_entity();
-        w.open_dialog(cx, move |d, w, _| {
+        w.open_dialog(cx, move |d, w, cx| {
             let mut list = v_flex()
                 .id("recent-list")
                 .overflow_y_scroll()
@@ -101,7 +101,7 @@ impl Workspace {
                         }),
                 );
             }
-            d.title("Recent locations").width(px(560.)).child(list)
+            d.title(tr(cx, "ow-places")).width(px(560.)).child(list)
         });
     }
 

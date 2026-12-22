@@ -17,10 +17,10 @@ impl Workspace {
 
     fn keep_both(id: usize, name: &str, w: &mut Window, cx: &mut Context<Self>) {
         Self::prompt(
-            "Keep both files",
-            "Destination filename",
+            tr(cx, "ow-keep"),
+            tr(cx, "ow-destination-name"),
             &alternate_name(name),
-            "Transfer",
+            tr(cx, "ow-transfer"),
             w,
             cx,
             move |s, value, cx| {
@@ -37,18 +37,22 @@ impl Workspace {
         };
         let task = &job.task;
         let mut message = format!(
-            "{}\nFrom  {}\nTo  {}",
+            "{}\n{}  {}\n{}  {}",
             task.name,
+            tr(cx, "ow-from"),
             task.from.describe(),
+            tr(cx, "ow-target"),
             task.to.describe()
         );
         if let Some(version) = &task.version {
-            message.push_str(&format!("\nVersion   {version}"));
+            message.push_str(&format!("\n{}   {version}", tr(cx, "ow-version")));
         }
         if let Some(current) = &task.replace {
             message.push_str(&format!(
-                "\n\nExisting file   {}\nIncoming file   {}",
+                "\n\n{}   {}\n{}   {}",
+                tr(cx, "ow-existing"),
                 bytes(current.size),
+                tr(cx, "ow-incoming"),
                 bytes(task.item.size)
             ));
         }
@@ -57,16 +61,21 @@ impl Workspace {
                 let weak = cx.weak_entity();
                 let name = task.name.clone();
                 if task.move_source {
-                    message.push_str("\n\nMoving removes the source after a successful copy.");
+                    message.push_str("\n\n");
+                    message.push_str(&tr(cx, "ow-move-warning"));
                 }
-                w.open_dialog(cx, move |d, w, _| {
+                w.open_dialog(cx, move |d, w, cx| {
                     let mut buttons = h_flex().gap_2().justify_end().pt_4();
-                    for choice in ["Skip", "Keep both…", "Replace"] {
+                    for (choice, label) in [
+                        ("Skip", tr(cx, "ow-skip-one")),
+                        ("Keep both…", tr(cx, "ow-both")),
+                        ("Replace", tr(cx, "ow-replace")),
+                    ] {
                         let weak = weak.clone();
                         let name = name.clone();
                         buttons = buttons.child(
                             Button::new(choice)
-                                .label(choice)
+                                .label(label)
                                 .when(choice == "Skip", |b| b.ghost())
                                 .when(choice == "Replace", |b| b.danger())
                                 .when(choice == "Keep both…", |b| b.primary())
@@ -83,7 +92,7 @@ impl Workspace {
                                 }),
                         );
                     }
-                    d.title("File already exists")
+                    d.title(tr(cx, "ow-conflict"))
                         .width(px(520.))
                         .child(
                             div()
@@ -96,18 +105,22 @@ impl Workspace {
                 });
             }
             Status::Failed(e) => Self::confirm(
-                "Transfer failed",
+                tr(cx, "ow-transfer-failed"),
                 ("", format!("{message}\n\n{e}")),
-                "Retry",
+                tr(cx, "ow-retry"),
                 false,
                 w,
                 cx,
                 move |s, _, cx| s.retry(i, Retry::Restart, cx),
             ),
             Status::Incomplete(e) => Self::confirm(
-                "Move incomplete",
+                tr(cx, "ow-move-incomplete"),
                 ("", format!("{message}\n\n{e}")),
-                if self.history { "Close" } else { "Dismiss" },
+                if self.history {
+                    tr(cx, "tn-close")
+                } else {
+                    tr(cx, "ow-dismiss")
+                },
                 false,
                 w,
                 cx,

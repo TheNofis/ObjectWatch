@@ -5,14 +5,20 @@ use tnengine::components::{
 };
 
 const CHOICES: [(Option<Protocol>, I, &str, &str); 4] = [
-    (None, I::Cloud, "S3", "Object storage"),
-    (Some(Protocol::Sftp), I::SquareTerminal, "SFTP", "Over SSH"),
-    (Some(Protocol::Ftps), I::ShieldCheck, "FTPS", "Over TLS"),
-    (Some(Protocol::Ftp), I::LockOpen, "FTP", "Unencrypted"),
+    (None, I::Cloud, "S3", "ow-object-storage"),
+    (
+        Some(Protocol::Sftp),
+        I::SquareTerminal,
+        "SFTP",
+        "ow-over-ssh",
+    ),
+    (Some(Protocol::Ftps), I::ShieldCheck, "FTPS", "ow-over-tls"),
+    (Some(Protocol::Ftp), I::LockOpen, "FTP", "ow-unsafe"),
 ];
 
 impl Form {
-    fn protocol_picker(self: &Rc<Self>, colors: Colors, selected: usize) -> RadioGroup {
+    fn protocol_picker(self: &Rc<Self>, cx: &App, selected: usize) -> RadioGroup {
+        let colors = tokens(cx).colors;
         let locked = !self.original.id.is_empty() || self.pending.get();
         let form = self.clone();
         let options =
@@ -20,6 +26,7 @@ impl Form {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (protocol, symbol, name, detail))| {
+                    let detail = tr(cx, detail);
                     let active = i == selected;
                     let color = match protocol {
                         Some(Protocol::Ftp) => colors.danger,
@@ -85,7 +92,7 @@ impl Form {
             })
     }
 
-    pub fn body(self: &Rc<Self>, colors: Colors) -> Div {
+    pub fn body(self: &Rc<Self>, cx: &App) -> Div {
         let selected = CHOICES
             .iter()
             .position(|(protocol, ..)| *protocol == self.protocol.get())
@@ -95,10 +102,10 @@ impl Form {
             .mr(-px(12.))
             .gap_3()
             .when(!self.verifying(), |el| {
-                el.child(self.protocol_picker(colors, selected))
+                el.child(self.protocol_picker(cx, selected))
             })
             .child(
-                self.fields(colors)
+                self.fields(cx)
                     .min_h_0()
                     .pl_1()
                     .pr_3()

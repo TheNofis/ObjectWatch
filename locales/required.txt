@@ -6,3 +6,8 @@ ow-active
 ow-waiting
 ow-on-hold
 ow-attention
+ow-object-storage
+ow-over-ssh
+ow-over-tls
+ow-unsafe
+ow-delete-many

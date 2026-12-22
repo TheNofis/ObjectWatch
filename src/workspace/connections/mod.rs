@@ -58,7 +58,7 @@ impl Workspace {
         let editing = !original.id.is_empty();
         let form = Rc::new(form::Form::new(original, w, cx));
         let weak = cx.weak_entity();
-        w.open_alert_dialog(cx, move |d, w, _| {
+        w.open_alert_dialog(cx, move |d, w, cx| {
             let form = form.clone();
             let original = &form.original;
             let weak = weak.clone();
@@ -67,19 +67,19 @@ impl Workspace {
             let verifying = form.verifying();
             let available = if msg.is_empty() { 218. } else { 290. };
             let body = form
-                .body(colors)
+                .body(cx)
                 .max_h(w.viewport_size().height - px(available));
             d.confirm()
                 .width(px(554.))
                 .title(
                     text(if verifying {
-                        "Verify SSH host key".to_string()
+                        tr(cx, "ow-verify").to_string()
                     } else if original.ask_for_keys && !original.name.is_empty() {
-                        format!("Connect to {}", original.name)
+                        format!("{} · {}", tr(cx, "ow-connect"), original.name)
                     } else if editing {
-                        "Edit connection".to_string()
+                        tr(cx, "ow-edit-server").to_string()
                     } else {
-                        "Add connection".to_string()
+                        tr(cx, "ow-add").to_string()
                     })
                     .text_ellipsis_middle(),
                 )
@@ -107,7 +107,7 @@ impl Workspace {
                                 .text_color(colors.danger)
                                 .small()
                                 .disabled(form.pending.get())
-                                .label("Remove connection…")
+                                .label(tr(cx, "ow-forget"))
                                 .on_click(move |_, w, cx| {
                                     w.close_dialog(cx);
                                     let _ = weak.update(cx, |s, cx| {
@@ -118,11 +118,11 @@ impl Workspace {
                     )
                 })
                 .button_props(DialogButtonProps::default().ok_text(if form.pending.get() {
-                    "Checking…"
+                    tr(cx, "ow-checking")
                 } else if verifying {
-                    "Trust & connect"
+                    tr(cx, "ow-trust")
                 } else {
-                    "Connect"
+                    tr(cx, "ow-connect")
                 }))
                 .on_ok(move |_, w, cx| {
                     if form.pending.get() {

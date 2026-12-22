@@ -1,8 +1,8 @@
 use super::*;
 
 impl Form {
-    pub(super) fn host_key(&self, colors: Colors, key: &UnknownHost) -> Div {
-        let hint = "Compare this SHA-256 fingerprint with the one from your server administrator before connecting.";
+    pub(super) fn host_key(&self, cx: &App, key: &UnknownHost) -> Div {
+        let hint = tr(cx, "ow-fingerprint");
         v_flex()
             .gap_3()
             .child(text(format!("{}:{}", key.host, key.port)).text_ellipsis_middle())
@@ -10,48 +10,44 @@ impl Form {
             .child(
                 div()
                     .text_size(px(14.))
-                    .text_color(colors.text)
+                    .text_color(tokens(cx).colors.text)
                     .child(key.fingerprint.clone()),
             )
-            .child(check(
-                "verify-key",
-                "I verified the server fingerprint",
-                &self.verified,
-            ))
+            .child(check("verify-key", tr(cx, "ow-verified"), &self.verified))
     }
 
-    pub(super) fn sftp_fields(self: &Rc<Self>, colors: Colors) -> Div {
+    pub(super) fn sftp_fields(self: &Rc<Self>, cx: &App) -> Div {
         let body = self
-            .server_fields(v_flex().gap_3(), "Port · default 22")
-            .child(check("key-auth", "Use an SSH private key", &self.key_auth));
+            .server_fields(cx, v_flex().gap_3(), tr(cx, "ow-port22"))
+            .child(check("key-auth", tr(cx, "ow-private"), &self.key_auth));
         let body = if self.key_auth.get() {
             let form = self.clone();
             body.child(
                 h_flex()
                     .gap_2()
                     .items_end()
-                    .child(field("Private key file", &self.key_file))
+                    .child(field(tr(cx, "ow-private-file"), &self.key_file))
                     .child(
                         Button::new("pick-key")
-                            .label("Browse…")
+                            .label(tr(cx, "ow-browse"))
                             .disabled(self.pending.get())
                             .on_click(move |_, w, cx| form.pick_key(w, cx)),
                     ),
             )
-            .child(field("Key passphrase", &self.passphrase))
+            .child(field(tr(cx, "ow-phrase"), &self.passphrase))
             .child(check(
                 "remember",
-                "Save passphrase in the system keychain",
+                tr(cx, "ow-remember-phrase"),
                 &self.remember,
             ))
         } else {
-            self.password_fields(body, &self.sftp_password)
+            self.password_fields(cx, body, &self.sftp_password)
         };
         body.child(
             div()
                 .text_size(px(13.))
-                .text_color(colors.muted)
-                .child("ObjectWatch checks the SSH host key before signing in."),
+                .text_color(tokens(cx).colors.muted)
+                .child(tr(cx, "ow-host-check")),
         )
     }
 
@@ -90,7 +86,7 @@ impl Form {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose private key".into()),
+            prompt: Some(tr(cx, "ow-pick-key")),
         });
         let weak = Rc::downgrade(self);
         w.spawn(cx, async move |cx| {

@@ -47,9 +47,9 @@ impl Form {
             .unwrap_or_default();
         let key = server.map_or("", |s| s.key_file.as_str());
         let password = if original.stored_key {
-            "Keep saved password"
+            tr(cx, "ow-saved-password")
         } else {
-            "Password"
+            tr(cx, "ow-password")
         };
         Self {
             pending: Cell::new(false),
@@ -66,30 +66,36 @@ impl Form {
             name: input(&original.name, "Studio", false, w, cx),
             s3: s3::Fields::new(&original, w, cx),
             host: input(&original.endpoint, "files.example.com", false, w, cx),
-            port: input(&port, "Default", false, w, cx),
-            username: input(server.map_or("", |s| &s.username), "Username", false, w, cx),
-            folder: input(
-                server.map_or("", |s| &s.folder),
-                "Home folder",
+            port: input(&port, tr(cx, "ow-default"), false, w, cx),
+            username: input(
+                server.map_or("", |s| &s.username),
+                tr(cx, "ow-username"),
                 false,
                 w,
                 cx,
             ),
-            key_file: input(key, "Absolute path to private key", false, w, cx),
+            folder: input(
+                server.map_or("", |s| &s.folder),
+                tr(cx, "ow-home-folder"),
+                false,
+                w,
+                cx,
+            ),
+            key_file: input(key, tr(cx, "ow-key-path"), false, w, cx),
             passphrase: input(
                 "",
                 if original.stored_key {
-                    "Keep saved passphrase"
+                    tr(cx, "ow-saved-phrase")
                 } else {
-                    "Optional"
+                    tr(cx, "ow-optional")
                 },
                 true,
                 w,
                 cx,
             ),
             // Never reuse a secret typed for an encrypted protocol when switching to plain FTP.
-            ftp_password: input("", password, true, w, cx),
-            ftps_password: input("", password, true, w, cx),
+            ftp_password: input("", password.clone(), true, w, cx),
+            ftps_password: input("", password.clone(), true, w, cx),
             sftp_password: input("", password, true, w, cx),
             original,
         }
@@ -102,15 +108,15 @@ impl Form {
         }
     }
 
-    fn fields(self: &Rc<Self>, colors: Colors) -> Div {
+    fn fields(self: &Rc<Self>, cx: &App) -> Div {
         if let Some(key) = self.challenge.borrow().as_ref() {
-            return self.host_key(colors, key);
+            return self.host_key(cx, key);
         }
         match self.kind() {
-            None => self.s3_fields(colors),
-            Some(Protocol::Sftp) => self.sftp_fields(colors),
-            Some(Protocol::Ftp) => self.ftp_fields(colors),
-            Some(Protocol::Ftps | Protocol::ImplicitFtps) => self.ftps_fields(colors),
+            None => self.s3_fields(cx),
+            Some(Protocol::Sftp) => self.sftp_fields(cx),
+            Some(Protocol::Ftp) => self.ftp_fields(cx),
+            Some(Protocol::Ftps | Protocol::ImplicitFtps) => self.ftps_fields(cx),
         }
     }
 

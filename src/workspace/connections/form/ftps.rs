@@ -1,27 +1,21 @@
 use super::*;
 
 impl Form {
-    pub(super) fn ftps_fields(&self, colors: Colors) -> Div {
+    pub(super) fn ftps_fields(&self, cx: &App) -> Div {
         let (port, hint) = if self.implicit.get() {
-            (
-                "Port · default 990",
-                "TLS starts as soon as the server connects.",
-            )
+            (tr(cx, "ow-port990"), tr(cx, "ow-tls-start"))
         } else {
-            (
-                "Port · default 21",
-                "Explicit TLS protects the connection and file transfers.",
-            )
+            (tr(cx, "ow-port21"), tr(cx, "ow-tls-explicit"))
         };
-        let body = self.server_fields(v_flex().gap_3(), port).child(check(
+        let body = self.server_fields(cx, v_flex().gap_3(), port).child(check(
             "implicit",
-            "Use implicit TLS",
+            tr(cx, "ow-implicit"),
             &self.implicit,
         ));
-        self.password_fields(body, &self.ftps_password).child(
+        self.password_fields(cx, body, &self.ftps_password).child(
             div()
                 .text_size(px(13.))
-                .text_color(colors.muted)
+                .text_color(tokens(cx).colors.muted)
                 .child(hint),
         )
     }

@@ -98,13 +98,14 @@ impl Workspace {
 
     pub(super) fn load_dialog<T: Send + 'static>(
         &mut self,
-        label: &'static str,
+        label: impl Into<SharedString>,
         future: impl Future<Output = Result<T>> + Send + 'static,
         show: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.notice = Some((label.into(), false));
+        let label = label.into().to_string();
+        self.notice = Some((label.clone(), false));
         cx.notify();
         let ticket = uuid::Uuid::new_v4();
         let task = self.window_task(
@@ -114,7 +115,7 @@ impl Workspace {
                     return;
                 }
                 s.dialog = None;
-                if s.notice.as_ref().is_some_and(|(msg, _)| msg == label) {
+                if s.notice.as_ref().is_some_and(|(msg, _)| msg == &label) {
                     s.notice = None;
                 }
                 match result {

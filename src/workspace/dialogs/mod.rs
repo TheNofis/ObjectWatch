@@ -14,11 +14,12 @@ use tnengine::components::{
 
 pub(super) fn input(
     value: &str,
-    placeholder: &'static str,
+    placeholder: impl Into<SharedString>,
     masked: bool,
     w: &mut Window,
     cx: &mut App,
 ) -> Entity<InputState> {
+    let placeholder = placeholder.into();
     cx.new(|cx| {
         InputState::new(w, cx)
             .default_value(value.to_string())
@@ -54,7 +55,7 @@ impl Workspace {
     pub(super) fn confirm(
         title: impl Into<SharedString>,
         (warning, details): (impl Into<SharedString>, String),
-        accept: &'static str,
+        accept: impl Into<SharedString>,
         danger: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -63,6 +64,7 @@ impl Workspace {
         let weak = cx.weak_entity();
         let title = title.into();
         let warning = warning.into();
+        let accept = accept.into();
         let on_ok = Rc::new(on_ok);
         w.open_alert_dialog(cx, move |d, w, _| {
             let weak = weak.clone();
@@ -87,7 +89,7 @@ impl Workspace {
                 )
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text(accept)
+                        .ok_text(accept.clone())
                         .ok_variant(if danger {
                             ButtonVariant::Danger
                         } else {
@@ -103,15 +105,17 @@ impl Workspace {
 
     pub(super) fn prompt(
         title: impl Into<SharedString>,
-        label: &'static str,
+        label: impl Into<SharedString>,
         value: &str,
-        accept: &'static str,
+        accept: impl Into<SharedString>,
         w: &mut Window,
         cx: &mut Context<Self>,
         on_ok: impl Fn(&mut Self, String, &mut Context<Self>) -> Result<()> + 'static,
     ) {
         let colors = tokens(cx).colors;
         let title = title.into();
+        let label = label.into();
+        let accept = accept.into();
         let state = input(value, "", false, w, cx);
         let weak = cx.weak_entity();
         let on_ok = Rc::new(on_ok);
@@ -125,7 +129,7 @@ impl Workspace {
             d.confirm()
                 .width(px(520.))
                 .title(text(title.clone()).text_ellipsis_middle())
-                .child(field(label, &state))
+                .child(field(label.clone(), &state))
                 .when(!msg.is_empty(), |el| {
                     el.child(
                         div()
@@ -136,7 +140,7 @@ impl Workspace {
                             .child(msg),
                     )
                 })
-                .button_props(DialogButtonProps::default().ok_text(accept))
+                .button_props(DialogButtonProps::default().ok_text(accept.clone()))
                 .on_ok(move |_, w, cx| {
                     let value = state.read(cx).value().to_string();
                     if let Ok(Err(err)) = weak.update(cx, |s, cx| on_ok(s, value, cx)) {

@@ -1,28 +1,29 @@
 use super::*;
 
 impl Form {
-    pub(super) fn server_fields(&self, body: Div, port: &'static str) -> Div {
-        body.child(field("Connection name", &self.name))
+    pub(super) fn server_fields(&self, cx: &App, body: Div, port: SharedString) -> Div {
+        body.child(field(tr(cx, "ow-server-name"), &self.name))
             .child(
                 h_flex()
                     .gap_3()
-                    .child(field("Host", &self.host))
+                    .child(field(tr(cx, "ow-host"), &self.host))
                     .child(div().w(px(130.)).child(field(port, &self.port))),
             )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(field("Username", &self.username))
-                    .child(field("Starting folder", &self.folder)),
+                    .child(field(tr(cx, "ow-username"), &self.username))
+                    .child(field(tr(cx, "ow-initial"), &self.folder)),
             )
     }
 
-    pub(super) fn password_fields(&self, body: Div, password: &Field) -> Div {
-        body.child(field("Password", password)).child(check(
-            "remember",
-            "Save password in the system keychain",
-            &self.remember,
-        ))
+    pub(super) fn password_fields(&self, cx: &App, body: Div, password: &Field) -> Div {
+        body.child(field(tr(cx, "ow-password"), password))
+            .child(check(
+                "remember",
+                tr(cx, "ow-remember-password"),
+                &self.remember,
+            ))
     }
 
     pub(super) fn read_server(

@@ -14,42 +14,30 @@ pub(super) struct Fields {
 impl Fields {
     pub(super) fn new(original: &Profile, w: &mut Window, cx: &mut App) -> Self {
         Self {
-            endpoint: input(
-                &original.endpoint,
-                "Leave blank for Amazon S3",
-                false,
-                w,
-                cx,
-            ),
-            region: input(&original.region, "AWS default", false, w, cx),
-            bucket: input(&original.bucket, "List all buckets", false, w, cx),
-            aws_profile: input(
-                &original.aws_profile,
-                "Default credential chain",
-                false,
-                w,
-                cx,
-            ),
+            endpoint: input(&original.endpoint, tr(cx, "ow-aws-blank"), false, w, cx),
+            region: input(&original.region, tr(cx, "ow-aws-region"), false, w, cx),
+            bucket: input(&original.bucket, tr(cx, "ow-buckets"), false, w, cx),
+            aws_profile: input(&original.aws_profile, tr(cx, "ow-chain"), false, w, cx),
             access: input(
                 "",
                 if original.stored_key {
-                    "Keep saved keys"
+                    tr(cx, "ow-saved-keys")
                 } else {
-                    "Access key ID"
+                    tr(cx, "ow-access")
                 },
                 false,
                 w,
                 cx,
             ),
-            secret: input("", "Secret access key", true, w, cx),
-            token: input("", "Optional temporary token", true, w, cx),
+            secret: input("", tr(cx, "ow-secret"), true, w, cx),
+            token: input("", tr(cx, "ow-temporary"), true, w, cx),
             path_style: Rc::new(Cell::new(original.path_style)),
         }
     }
 }
 
 impl Form {
-    pub(super) fn s3_fields(&self, colors: Colors) -> Div {
+    pub(super) fn s3_fields(&self, cx: &App) -> Div {
         let Fields {
             endpoint,
             region,
@@ -61,43 +49,40 @@ impl Form {
             path_style,
         } = &self.s3;
         let hint = if self.remember.get() && self.original.stored_key {
-            "Leave the keys blank to reuse the credentials in your keychain."
+            tr(cx, "ow-reuse")
         } else if self.remember.get() {
-            "Leave credentials blank to use the default AWS credentials."
+            tr(cx, "ow-aws-default")
         } else {
-            "Keys are used for this session only. The profile stays on this device."
+            tr(cx, "ow-session")
         };
         v_flex()
             .gap_3()
             .child(
                 h_flex()
                     .gap_3()
-                    .child(field("Connection name", &self.name))
-                    .child(field("Region", region)),
+                    .child(field(tr(cx, "ow-server-name"), &self.name))
+                    .child(field(tr(cx, "ow-region"), region)),
             )
-            .child(field("S3 endpoint", endpoint))
-            .child(field("Starting bucket", bucket))
-            .child(check("path-style", "Use path-style URLs", path_style))
-            .child(field(
-                "AWS profile · shared credentials, SSO or role",
-                aws_profile,
-            ))
+            .child(field(tr(cx, "ow-endpoint"), endpoint))
+            .child(field(tr(cx, "ow-initial-bucket"), bucket))
+            .child(check("path-style", tr(cx, "ow-style"), path_style))
+            .child(field(tr(cx, "ow-profile"), aws_profile))
             .child(
                 h_flex()
                     .gap_3()
-                    .child(field("Access key ID", access))
-                    .child(field("Secret access key", secret)),
+                    .child(field(tr(cx, "ow-access"), access))
+                    .child(field(tr(cx, "ow-secret"), secret)),
             )
-            .child(field("Session token", token))
+            .child(field(tr(cx, "ow-token"), token))
             .child(check(
                 "remember",
-                "Save access keys in the system keychain",
+                tr(cx, "ow-remember-keys"),
                 &self.remember,
             ))
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(colors.muted)
+                    .text_color(tokens(cx).colors.muted)
                     .child(hint),
             )
     }
