@@ -5337,7 +5337,6 @@ dependencies = [
  "aws-sdk-s3",
  "dirs 7.0.0",
  "embed-resource",
- "gpui",
  "gpui-component",
  "jiff 1.1.1",
  "mime_guess",
