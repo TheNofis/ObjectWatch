@@ -40,6 +40,9 @@ The binaries are unsigned. Your system may ask you to verify the publisher or bl
 | **Review a sync** | **Resolve a conflict** |
 | [![Sync review with four additions selected and two replacements unchecked](docs/sync.png)](docs/sync.png) | [![File conflict showing both sizes and the options to skip, keep both or replace](docs/conflict.png)](docs/conflict.png) |
 | New files start selected. Replacements need approval. Files found only at the destination stay there. | Compare file sizes, keep both copies under different names, skip the file or replace it. |
+| [Edit a text file](docs/guide.md#edit-text-files) | [Choose a look](docs/guide.md#appearance-and-language) |
+| [![Editor with unsaved changes in project.json beside a folder listing](docs/editor.png)](docs/editor.png) | [![Interface settings in the light theme with palette, accent, density and language choices](docs/interface.png)](docs/interface.png) |
+| Edit code and configuration in a tab with syntax highlighting. Save back to a local folder, S3 or a file server. | Switch between light and dark, pick a palette and an accent, and use the main screens in English or Russian. |
 
 **Working with buckets?** Press **F3** to inspect an object, browse versions or check metadata. Create a temporary download link with **Share link**. The [storage guide](docs/guide.md#inspect-storage) covers lifecycle rules, multipart uploads and recovery after an incomplete move.
 
@@ -48,7 +51,7 @@ The binaries are unsigned. Your system may ask you to verify the publisher or bl
 
 ## Build from source
 
-ObjectWatch использует [TNEngine 0.2.0](vendor/README.md) на Rust и GPUI. Исходники движка входят в репозиторий. Язык и тему можно изменить в разделе **Interface / Интерфейс**. [Настройки и совместимость](docs/architecture.md#tnengine).
+ObjectWatch is written in Rust with GPUI and [TNEngine 0.2.0](vendor/README.md). The engine source is included in this repository. See [settings and compatibility](docs/architecture.md#tnengine).
 
 Install [rustup](https://rustup.rs/) and the [native prerequisites](docs/development.md#build), then run
 

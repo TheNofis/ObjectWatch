@@ -73,6 +73,18 @@ Creating a new lifecycle rule supports expiration or cleanup of incomplete multi
 
 **Incomplete moves.** Cancellation, a changed destination or a failed deletion can leave files in both locations. Open **Details**, refresh both folders and verify the copies before deleting anything. **Dismiss** only moves the report to **History**. A move that reached this stage cannot be retried from the queue.
 
+## Appearance and language
+
+Open **Interface** in the sidebar or from the **…** menu. Changes apply immediately and stay after a restart.
+
+![Interface settings in the light theme](interface.png)
+
+- **Theme** follows the system or stays light or dark. Four palettes and seven accent colors work in both.
+- **Density** and **Text size** fit more rows on screen or make them easier to read. Turn off **Animations** to switch views without motion.
+- **Language** offers English and Russian. Some S3 administration dialogs, sync screens and error messages are still in English.
+
+**Reset settings** restores the options on this page. Connections, bookmarks and transfer settings stay as they are.
+
 ## Keyboard
 
 Use Command in place of Ctrl on macOS, except for Ctrl+Tab.
@@ -95,6 +107,6 @@ Use Command in place of Ctrl on macOS, except for Ctrl+Tab.
 
 ## Scope
 
-The interface is English and dark. It uses a filesystem view of S3 keys. Folder markers, names invalid on the local OS, symbolic links and special files have [specific limits](development.md#transfer-behavior). ObjectWatch covers common object and bucket operations. Advanced AWS administration such as replication, access points and Object Lock configuration is outside this version.
+ObjectWatch uses a filesystem view of S3 keys. Folder markers, names invalid on the local OS, symbolic links and special files have [specific limits](development.md#transfer-behavior). ObjectWatch covers common object and bucket operations. Advanced AWS administration such as replication, access points and Object Lock configuration is outside this version.
 
 See the [architecture review](architecture.md), [build and test instructions](development.md) and [design studies](design/README.md). An open-source license has not yet been selected.
