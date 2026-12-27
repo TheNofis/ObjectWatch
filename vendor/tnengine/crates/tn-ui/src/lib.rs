@@ -8,6 +8,10 @@ mod choices;
 pub use choices::{Toolbar, choice_group, choice_pairs};
 mod forms;
 pub use forms::{FormInputs, FormSubmit};
+mod glide;
+pub use glide::{Glide, ink};
+/// Плавный переход значения между кадрами. Учитывает системное ограничение движения.
+pub use gpui_base::{Transition, spring, transition};
 mod text;
 mod widgets;
 

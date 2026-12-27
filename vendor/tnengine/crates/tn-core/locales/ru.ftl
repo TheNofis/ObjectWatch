@@ -12,6 +12,7 @@ tn-green = Зелёный
 tn-violet = Фиолетовый
 tn-rose = Розовый
 tn-teal = Бирюзовый
+tn-coral = Коралловый
 tn-density = Плотность
 tn-compact = Компактная
 tn-normal = Обычная

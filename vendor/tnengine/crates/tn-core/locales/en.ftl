@@ -12,6 +12,7 @@ tn-green = Green
 tn-violet = Violet
 tn-rose = Rose
 tn-teal = Teal
+tn-coral = Coral
 tn-density = Density
 tn-compact = Compact
 tn-normal = Normal

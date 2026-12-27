@@ -1,6 +1,8 @@
 //! Группы вариантов с общей подписью и управлением с клавиатуры.
-use crate::{row, tokens};
-use gpui::{App, ElementId, FontWeight, SharedString, Window, prelude::*, px};
+use crate::{Glide, glide::ink, row, tokens};
+use gpui::{
+    App, ElementId, FontWeight, Pixels, SharedString, Window, prelude::*, px, transparent_black,
+};
 /// Панель GPUI с перемещением фокуса стрелками вдоль выбранной оси.
 pub use gpui_base::Toolbar;
 use gpui_component::{
@@ -21,8 +23,32 @@ pub fn choice_group(
     buttons: impl IntoIterator<Item = Button>,
     cx: &App,
 ) -> Toolbar {
-    choice_bar(id.into(), label.into(), cx)
-        .children(buttons.into_iter().map(|b| choice_button(b, cx)))
+    choice_bar(id.into(), label.into(), cx).child(Choices(buttons.into_iter().collect()))
+}
+
+#[derive(IntoElement)]
+struct Choices(Vec<Button>);
+
+impl RenderOnce for Choices {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let glide = Glide::new("choice-marker", w, cx);
+        let selected = self.0.iter().position(Button::is_selected);
+        let buttons: Vec<_> = (self.0.into_iter().enumerate())
+            .map(|(i, button)| choice_button(i, button, w, cx))
+            .collect();
+        row(cx)
+            .relative()
+            .flex_grow_1()
+            .min_w_0()
+            .gap(px(2.))
+            .flex_wrap()
+            .child(glide.pill())
+            .children(buttons)
+            // Нулевой дочерний элемент занимает слой метки.
+            .when_some(selected, |s, i| {
+                s.on_children_prepainted(move |items, w, _| glide.place(i, items[i + 1], w))
+            })
+    }
 }
 
 /// Четыре варианта с переносом попарно. В двух рядах стрелки вверх и вниз
@@ -48,33 +74,48 @@ impl RenderOnce for ChoicePairs {
             })
             .read(cx)
             .clone();
+        let glide = Glide::new("choice-marker", w, cx);
+        let layer = glide.pill();
         let [a, b, c, d] = self.0;
-        let pairs = [[a, b], [c, d]]
-            .into_iter()
-            .enumerate()
-            .map(|(i, buttons)| {
-                let items = buttons.into_iter().enumerate().map(|(j, button)| {
-                    choice_button(button, cx)
+        let mut pairs = Vec::new();
+        for (i, buttons) in [[a, b], [c, d]].into_iter().enumerate() {
+            let selected = buttons.iter().position(Button::is_selected);
+            let glide = glide.clone();
+            let mut items = Vec::new();
+            for (j, button) in buttons.into_iter().enumerate() {
+                let index = 2 * i + j;
+                items.push(
+                    choice_button(index, button, w, cx)
                         .flex_grow_1()
-                        .track_focus(&focus[2 * i + j])
-                });
+                        .track_focus(&focus[index]),
+                );
+            }
+            pairs.push(
                 row(cx)
                     .flex_grow_1()
                     .gap(px(2.))
                     .flex_wrap()
                     .children(items)
-            });
+                    .when_some(selected, |s, j| {
+                        s.on_children_prepainted(move |items, w, _| {
+                            glide.place(2 * i + j, items[j], w)
+                        })
+                    }),
+            );
+        }
         // Ширина зависит от контейнера и текста, поэтому проверяем реальный перенос.
         let wrapped = Rc::new(Cell::new(false));
         let layout = wrapped.clone();
         row(cx)
+            .relative()
             .w_full()
             .min_w_0()
             .gap(px(2.))
             .flex_wrap()
+            .child(layer)
             .children(pairs)
             .on_children_prepainted(move |rows, _, _| {
-                layout.set(matches!(rows.as_slice(), [a, b] if b.top() >= a.bottom()));
+                layout.set(matches!(rows.as_slice(), [_, a, b] if b.top() >= a.bottom()));
             })
             .on_key_down(move |event, w, cx| {
                 if wrapped.get()
@@ -101,26 +142,28 @@ fn choice_bar(id: ElementId, label: SharedString, cx: &App) -> Toolbar {
         .min_w_0()
         .max_w_full()
         .flex_wrap()
-        .bg(c.surface)
-        .rounded(t.panel_radius)
-        .border_1()
-        .border_color(c.border)
+        .bg(c.control)
+        // Скругление дорожки концентрично метке внутри отступа.
+        .rounded(t.control / 2. + TRACK)
         .gap(px(2.))
-        .p(px(3.))
+        .p(TRACK)
 }
 
-fn choice_button(button: Button, cx: &App) -> Button {
-    let c = tokens(cx).colors;
+const TRACK: Pixels = px(4.);
+
+fn choice_button(index: usize, button: Button, w: &mut Window, cx: &mut App) -> Button {
+    let t = tokens(cx);
+    let c = t.colors;
     let selected = button.is_selected();
+    // Надпись меняет цвет вместе с приходом метки. Иначе на середине пути
+    // она слилась бы с дорожкой.
+    let ink = ink(("choice-ink", index), selected, w, cx);
     button
         .ghost()
         .toggled(selected)
+        .rounded(t.control)
         .font_weight(FontWeight::MEDIUM)
-        .border_1()
-        .border_color(c.border.opacity(0.))
-        .when(selected, |s| {
-            s.bg(c.selected)
-                .text_color(c.accent)
-                .border_color(c.selection_outline())
-        })
+        // Фон выбранного варианта рисует общая метка.
+        .when(selected, |s| s.bg(transparent_black()))
+        .text_color(c.muted.blend(c.surface.opacity(ink)))
 }

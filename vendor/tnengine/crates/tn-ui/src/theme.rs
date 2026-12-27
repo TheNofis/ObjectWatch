@@ -1,7 +1,10 @@
 //! Разрешение темы в цвета и размеры и их передача в gpui-component.
-use gpui::{App, Global, Hsla, Pixels, Window, px, rgb};
+use gpui::{
+    App, Background, BoxShadow, Global, Hsla, Pixels, Task, Window, black, linear_color_stop,
+    linear_gradient, px, rgb,
+};
 use gpui_base::Spring;
-use gpui_component::{Theme as ComponentTheme, ThemeMode as ComponentMode};
+use gpui_component::{ActiveTheme, Theme as ComponentTheme, ThemeMode as ComponentMode};
 use std::time::Duration;
 use tn_core::{Accent, Density, Palette, Theme, ThemeMode};
 
@@ -24,10 +27,12 @@ pub const fn palette_name(palette: Palette) -> &'static str {
 }
 
 /// Цвет для каждого визуального назначения. Используйте `tokens(cx).colors`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Colors {
-    /// Рабочая область.
+    /// Фон окна в левом верхнем углу.
     pub background: Hsla,
+    /// Фон окна в правом нижнем углу. Между двумя цветами идёт плавный переход.
+    pub horizon: Hsla,
     /// Панель или всплывающее окно.
     pub surface: Hsla,
     /// Панель навигации.
@@ -42,8 +47,10 @@ pub struct Colors {
     pub text: Hsla,
     /// Вспомогательный текст.
     pub muted: Hsla,
-    /// Активное действие и фокус.
+    /// Акцент для текста, значков и фокуса.
     pub accent: Hsla,
+    /// Акцентная заливка кнопок и выбранного раздела.
+    pub fill: Hsla,
     /// Надпись на акцентной заливке.
     pub on_accent: Hsla,
     /// Выбранная строка.
@@ -56,39 +63,101 @@ pub struct Colors {
     pub danger: Hsla,
 }
 
-/// Цвет акцента для образцов выбора.
+/// Акцент для текста и значков. Для заливок есть [`accent_fill`].
 pub fn accent_color(accent: Accent, dark: bool) -> Hsla {
     let (light, night) = match accent {
-        Accent::Blue => (0x2053ae, 0x8db6ff),
-        Accent::Amber => (0x884900, 0xffc267),
-        Accent::Green => (0x156334, 0x85d69b),
-        Accent::Violet => (0x633bb5, 0xb7a3ff),
-        Accent::Rose => (0xa12655, 0xff96b7),
-        Accent::Teal => (0x00625c, 0x68ddc6),
+        Accent::Blue => (0x2455d1, 0x86aeff),
+        Accent::Amber => (0x8a4a00, 0xf7b93e),
+        Accent::Green => (0x0b6a3b, 0x62d394),
+        Accent::Violet => (0x673ed0, 0xb29bff),
+        Accent::Rose => (0xb51f5e, 0xff8db3),
+        Accent::Teal => (0x00666b, 0x4fd6cb),
+        Accent::Coral => (0xb83409, 0xff8a63),
     };
     rgb(if dark { night } else { light }).into()
 }
 
+/// Яркая заливка акцента для кнопок, меток выбора и образцов цвета.
+pub fn accent_fill(accent: Accent, dark: bool) -> Hsla {
+    if dark {
+        return accent_color(accent, true);
+    }
+    rgb(match accent {
+        Accent::Blue => 0x2f68f2,
+        Accent::Amber => 0xa85a00,
+        Accent::Green => 0x0a7f47,
+        Accent::Violet => 0x7a4df0,
+        Accent::Rose => 0xd02a70,
+        Accent::Teal => 0x007c83,
+        Accent::Coral => 0xd53f0d,
+    })
+    .into()
+}
+
 impl Colors {
-    pub(crate) fn selection_outline(self) -> Hsla {
-        self.selected.blend(self.accent.opacity(0.7))
+    /// Фон окна с плавным переходом от `background` к `horizon`.
+    pub fn backdrop(self) -> Background {
+        linear_gradient(
+            160.,
+            linear_color_stop(self.background, 0.),
+            linear_color_stop(self.horizon, 1.),
+        )
+    }
+
+    fn mix(self, to: Self, progress: f32) -> Self {
+        let mix = |a: Hsla, b: Hsla| a.blend(b.opacity(progress));
+        // При смене яркости текст и фон встретились бы в одном сером цвете.
+        // Поэтому текст и знаки переключаются сразу, когда фон становится средне-серым.
+        let flip = (self.text.l - to.text.l).abs() > 0.5;
+        let turn = if to.text.l > self.text.l { 0.55 } else { 0.45 };
+        let ink = |a: Hsla, b: Hsla| match flip {
+            false => mix(a, b),
+            true if progress < turn => a,
+            true => b,
+        };
+        Self {
+            background: mix(self.background, to.background),
+            horizon: mix(self.horizon, to.horizon),
+            surface: mix(self.surface, to.surface),
+            sidebar: mix(self.sidebar, to.sidebar),
+            control: mix(self.control, to.control),
+            hover: mix(self.hover, to.hover),
+            border: mix(self.border, to.border),
+            text: ink(self.text, to.text),
+            muted: ink(self.muted, to.muted),
+            accent: ink(self.accent, to.accent),
+            fill: ink(self.fill, to.fill),
+            on_accent: ink(self.on_accent, to.on_accent),
+            selected: mix(self.selected, to.selected),
+            success: ink(self.success, to.success),
+            warning: ink(self.warning, to.warning),
+            danger: ink(self.danger, to.danger),
+        }
     }
 
     fn switch_track(self) -> Hsla {
-        self.surface.blend(self.text.opacity(0.54))
+        self.surface.blend(self.text.opacity(0.58))
     }
 
     /// Вычисляет палитру без создания окна.
     pub fn resolve(theme: Theme, dark: bool) -> Self {
-        let [bg, surface, sidebar, ink, muted] = match (theme.palette, dark) {
-            (Palette::Graphite, true) => [0x17181b, 0x202126, 0x111215, 0xf4f5f7, 0xa9abb5],
-            (Palette::Graphite, false) => [0xf8f8fa, 0xffffff, 0xeeeef1, 0x1c1c23, 0x585965],
-            (Palette::Slate, true) => [0x192028, 0x222c36, 0x131a21, 0xf2f6fb, 0xaebccd],
-            (Palette::Slate, false) => [0xf4f7fa, 0xffffff, 0xe8edf4, 0x162432, 0x4c5c6e],
-            (Palette::Midnight, true) => [0x101629, 0x19213a, 0x0c1121, 0xf0f3ff, 0xaab5d3],
-            (Palette::Midnight, false) => [0xf4f5ff, 0xfcfcff, 0xe9ebfa, 0x161b38, 0x52597a],
-            (Palette::Warm, true) => [0x211e1a, 0x2a2723, 0x191714, 0xfaf5eb, 0xbfb5a6],
-            (Palette::Warm, false) => [0xfaf7f1, 0xfffefa, 0xf1ece2, 0x28241e, 0x615748],
+        let [bg, horizon, surface, sidebar, ink, muted] = match (theme.palette, dark) {
+            (Palette::Graphite, true) => {
+                [0x17181c, 0x24212a, 0x26272d, 0x1b1c21, 0xf4f5f7, 0xaeb0ba]
+            }
+            (Palette::Graphite, false) => {
+                [0xe9ebf0, 0xf5f1f3, 0xffffff, 0xf4f4f6, 0x1b1c22, 0x565863]
+            }
+            (Palette::Slate, true) => [0x16202f, 0x2a2033, 0x222a37, 0x1a222e, 0xf0f3f8, 0xa9b3c3],
+            (Palette::Slate, false) => [0xdfe8f6, 0xf6ebe6, 0xffffff, 0xf1f4f9, 0x1a2230, 0x525c6d],
+            (Palette::Midnight, true) => {
+                [0x12163a, 0x2a1636, 0x20244a, 0x171b3d, 0xf1f2ff, 0xb0b5dc]
+            }
+            (Palette::Midnight, false) => {
+                [0xe0e2fb, 0xf5e6f4, 0xffffff, 0xf2f2fd, 0x191b3c, 0x53577c]
+            }
+            (Palette::Warm, true) => [0x231c16, 0x2c1a1f, 0x2f2822, 0x28211b, 0xfaf5ee, 0xbfb4a6],
+            (Palette::Warm, false) => [0xf3ead9, 0xf8e4dd, 0xffffff, 0xfaf5ec, 0x29221b, 0x60554a],
         };
         let background = Hsla::from(rgb(bg));
         let surface = Hsla::from(rgb(surface));
@@ -97,19 +166,21 @@ impl Colors {
         let shade = |a| surface.blend(text.opacity(a));
         Self {
             background,
+            horizon: rgb(horizon).into(),
             surface,
             sidebar: rgb(sidebar).into(),
             text,
             muted: rgb(muted).into(),
             control: shade(0.055),
-            hover: shade(0.10),
-            border: shade(0.15),
+            hover: shade(0.09),
+            border: shade(0.12),
             accent,
+            fill: accent_fill(theme.accent, dark),
             on_accent: rgb(if dark { 0x10141b } else { 0xffffff }).into(),
-            selected: background.blend(accent.opacity(if dark { 0.15 } else { 0.10 })),
+            selected: surface.blend(accent.opacity(if dark { 0.14 } else { 0.10 })),
             success: accent_color(Accent::Green, dark),
             warning: accent_color(Accent::Amber, dark),
-            danger: rgb(if dark { 0xff9696 } else { 0xac2734 }).into(),
+            danger: rgb(if dark { 0xff9a9a } else { 0xb01f2e }).into(),
         }
     }
 }
@@ -127,7 +198,7 @@ pub struct Tokens {
     pub gap: Pixels,
     /// Внутренний отступ группы.
     pub padding: Pixels,
-    /// Скругление кнопок и полей.
+    /// Скругление полей, пунктов меню и всплывающих окон. Кнопки скруглены полностью.
     pub radius: Pixels,
     /// Скругление панели.
     pub panel_radius: Pixels,
@@ -145,12 +216,25 @@ pub struct Tokens {
 impl Global for Tokens {}
 
 impl Tokens {
-    // У поля ввода контур должен оставаться видимым и на поверхности,
-    // и на фоне страницы. Тонкие разделители для этого слишком бледные.
-    pub(crate) fn input_outline(self) -> Hsla {
-        let c = self.colors;
-        c.surface
-            .blend(c.text.opacity(if self.dark { 0.37 } else { 0.52 }))
+    /// Мягкая тень поверхности, которая лежит над фоном окна.
+    pub fn shadow(self) -> Vec<BoxShadow> {
+        let (ink, wide, near) = if self.dark {
+            (black(), 0.5, 0.2)
+        } else {
+            (Hsla::from(rgb(0x24365a)), 0.2, 0.05)
+        };
+        let mut shadow = vec![
+            BoxShadow::new(px(0.), px(16.), ink.opacity(wide))
+                .blur_radius(px(30.))
+                .spread_radius(px(-16.)),
+            BoxShadow::new(px(0.), px(2.), ink.opacity(near)).blur_radius(px(8.)),
+        ];
+        if self.dark {
+            // На тёмном тень почти не видна. Край поверхности держит тонкий контур.
+            let edge = self.colors.text.opacity(0.07);
+            shadow.push(BoxShadow::new(px(0.), px(0.), edge).spread_radius(px(1.)));
+        }
+        shadow
     }
 
     /// Готовит параметры для окна или предпросмотра.
@@ -164,15 +248,15 @@ impl Tokens {
         Self {
             colors: Colors::resolve(theme, dark),
             dark,
-            control: px(body + 3. + gap * 2.),
+            control: px(body + 7. + gap * 2.),
             gap: px(gap),
-            padding: px(2. * gap),
-            radius: px(7.),
-            panel_radius: px(11.),
+            padding: px(2.5 * gap),
+            radius: px(16.),
+            panel_radius: px(26.),
             body: px(body),
             caption: px((body - 2.).max(11.)),
             heading: px(body + 2.),
-            title: px(body + 10.),
+            title: px(body + 13.),
             animations: theme.animations,
         }
     }
@@ -186,7 +270,14 @@ pub fn tokens(cx: &App) -> Tokens {
     t
 }
 
+// Замена задачи отменяет предыдущий переход.
+struct Fade(#[expect(dead_code, reason = "Владеет задачей перехода")] Task<()>);
+impl Global for Fade {}
+
 /// Применяет тему к глобальным компонентам и обновляет все окна.
+///
+/// Размеры и режим меняются сразу. Цвета плавно переходят от показанных на
+/// экране, если анимации включены.
 pub fn apply_theme(theme: Theme, window: &mut Window, cx: &mut App) {
     let mode = match theme.mode {
         ThemeMode::System => ComponentMode::from(window.appearance()),
@@ -194,7 +285,7 @@ pub fn apply_theme(theme: Theme, window: &mut Window, cx: &mut App) {
         ThemeMode::Dark => ComponentMode::Dark,
     };
     let t = Tokens::resolve(theme, mode.is_dark());
-    let c = t.colors;
+    let shown = cx.try_global::<Tokens>().map(|t| t.colors);
     cx.set_global(t);
     ComponentTheme::change(mode, Some(window), cx);
     let fonts = cx.text_system().all_font_names();
@@ -220,25 +311,69 @@ pub fn apply_theme(theme: Theme, window: &mut Window, cx: &mut App) {
             base.motion.spring_move = Spring::new(Duration::ZERO);
             base.motion.spring_control = Spring::new(Duration::ZERO);
         }
+    });
+    let animated = tokens(cx).animations;
+    let fade = match shown.filter(|from| animated && *from != t.colors) {
+        Some(from) => fade(from, t.colors, cx),
+        None => {
+            show(t.colors, cx);
+            Task::ready(())
+        }
+    };
+    cx.set_global(Fade(fade));
+}
+
+fn fade(from: Colors, to: Colors, cx: &mut App) -> Task<()> {
+    show(from, cx);
+    let duration = cx.theme().motion.duration_normal;
+    let started = cx.background_executor().now();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(8))
+                .await;
+            let done = cx.update(|cx| {
+                let elapsed = cx.background_executor().now() - started;
+                let progress = elapsed.as_secs_f32() / duration.as_secs_f32();
+                let done = progress >= 1.;
+                show(if done { to } else { from.mix(to, progress) }, cx);
+                done
+            });
+            if done {
+                break;
+            }
+        }
+    })
+}
+
+/// Передаёт цвета элементам TNEngine и gpui-component.
+fn show(c: Colors, cx: &mut App) {
+    cx.global_mut::<Tokens>().colors = c;
+    ComponentTheme::update(cx, |base| {
         let v = &mut base.colors;
-        v.background = c.background;
+        // Здесь это фон диалогов и недоступных кнопок. Окно заливает `layout::page`.
+        v.background = c.surface;
         v.foreground = c.text;
         v.border = c.border;
         v.muted = c.control;
         v.muted_foreground = c.muted;
-        v.input = c.border.blend(c.text.opacity(0.08));
-        v.primary = c.accent;
+        v.input = c.control;
+        v.primary = c.fill;
         v.primary_foreground = c.on_accent;
-        v.primary_hover = c.accent.blend(c.text.opacity(0.12));
-        v.primary_active = c.accent.blend(c.on_accent.opacity(0.10));
+        v.primary_hover = c.fill.blend(c.text.opacity(0.12));
+        v.primary_active = c.fill.blend(c.text.opacity(0.2));
         v.button_primary = v.primary;
         v.button_primary_foreground = v.primary_foreground;
         v.button_primary_hover = v.primary_hover;
         v.button_primary_active = v.primary_active;
         v.button = c.control;
         v.button_foreground = c.text;
+        v.secondary = c.control;
+        v.secondary_foreground = c.text;
+        v.button_secondary = c.control;
         v.button_hover = c.hover;
-        v.button_active = c.border;
+        v.button_active = c.hover.blend(c.text.opacity(0.08));
+        v.secondary_active = v.button_active;
         // Field, Alert и уведомления используют те же цвета, что и экран приложения.
         v.warning = c.warning;
         v.warning_foreground = c.on_accent;
@@ -269,14 +404,15 @@ pub fn apply_theme(theme: Theme, window: &mut Window, cx: &mut App) {
         v.list_active = c.selected;
         v.list_active_border = c.accent;
         v.list_highlight_foreground = c.accent;
-        v.progress_bar = c.accent;
+        v.progress_bar = c.fill;
         v.link = c.accent;
         v.tab_active_foreground = c.accent;
         v.switch = c.switch_track();
         v.switch_thumb = c.on_accent;
-        v.slider_bar = c.accent;
+        v.slider_bar = c.fill;
         v.skeleton = c.control;
     });
+    cx.refresh_windows();
 }
 
 #[cfg(test)]
@@ -308,11 +444,19 @@ mod tests {
                 Accent::Rose,
                 Accent::Amber,
                 Accent::Violet,
+                Accent::Coral,
             ] {
                 for dark in [false, true] {
                     let t = Tokens::resolve(Theme::new().palette(palette).accent(accent), dark);
                     let c = t.colors;
-                    for bg in [c.background, c.surface, c.sidebar, c.control, c.hover] {
+                    for bg in [
+                        c.background,
+                        c.horizon,
+                        c.surface,
+                        c.sidebar,
+                        c.control,
+                        c.hover,
+                    ] {
                         for fg in [c.text, c.muted, c.accent, c.success, c.warning, c.danger] {
                             assert!(
                                 contrast(bg, fg) >= 4.5,
@@ -320,23 +464,34 @@ mod tests {
                             );
                         }
                     }
-                    for bg in [c.background, c.surface] {
-                        for outline in [t.input_outline(), c.switch_track(), c.selection_outline()]
-                        {
-                            assert!(
-                                contrast(bg, outline) >= 3.,
-                                "{palette:?}, {accent:?}, {dark}, {bg:?}, {outline:?}"
-                            );
-                        }
+                    for bg in [c.background, c.horizon, c.surface] {
+                        assert!(contrast(bg, c.switch_track()) >= 3.);
                     }
                     assert!(contrast(c.switch_track(), c.on_accent) >= 3.);
-                    assert!(contrast(c.selection_outline(), c.selected) >= 3.);
+                    // Надпись на выбранном варианте и подсказке.
+                    assert!(contrast(c.text, c.surface) >= 4.5);
                     assert!(contrast(c.danger, c.on_accent) >= 4.5);
                     assert!(contrast(c.accent, c.on_accent) >= 4.5);
+                    assert!(contrast(c.fill, c.on_accent) >= 4.5);
                     assert!(
                         contrast(c.selected, c.accent) >= 4.5,
                         "{palette:?}, {accent:?}, {dark}"
                     );
+                }
+            }
+        }
+    }
+    #[test]
+    fn text_stays_visible_while_the_theme_fades() {
+        for palette in PALETTES {
+            let [dark, light] =
+                [true, false].map(|dark| Colors::resolve(Theme::new().palette(palette), dark));
+            for (from, to) in [(dark, light), (light, dark)] {
+                for step in 0..=20 {
+                    let c = from.mix(to, step as f32 / 20.);
+                    for bg in [c.background, c.horizon, c.surface, c.sidebar] {
+                        assert!(contrast(bg, c.text) >= 3., "{palette:?}, {step}");
+                    }
                 }
             }
         }

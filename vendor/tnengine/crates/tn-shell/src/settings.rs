@@ -6,7 +6,7 @@ use gpui_kit_assets::IconName;
 use tn_core::{Accent, Density, Preferences, ThemeMode};
 use tn_ui::{
     self as ui, Translations,
-    theme::{PALETTES, accent_color, apply_theme, palette_name},
+    theme::{PALETTES, accent_fill, apply_theme, palette_name},
     tokens, tr,
 };
 
@@ -68,8 +68,8 @@ fn choices<T: Clone + PartialEq + 'static>(
         .enumerate()
         .map(|(index, (value, label))| {
             ui::button((id, index), label, cx)
-                .px(px(4.))
-                .min_w(t.control * 2.)
+                .px(px(6.))
+                .min_w(t.control * 1.5)
                 .flex_grow(1.)
                 .selected(current == value)
                 .on_click(move |_, w, cx| update_preferences(w, cx, |p| set(p, value.clone())))
@@ -114,7 +114,9 @@ pub fn palette_picker(cx: &App) -> Div {
 /// Выбор акцента с текстовой подсказкой и отметкой текущего цвета.
 pub fn accent_picker(cx: &App) -> Div {
     let t = tokens(cx);
+    let side = t.control - px(6.);
     let buttons = [
+        (Accent::Coral, "tn-coral"),
         (Accent::Blue, "tn-blue"),
         (Accent::Amber, "tn-amber"),
         (Accent::Green, "tn-green"),
@@ -128,12 +130,12 @@ pub fn accent_picker(cx: &App) -> Div {
         let label = tr(cx, key);
         let sample = div()
             .flex()
-            .size(px(22.))
+            .size(side - px(8.))
             .flex_shrink_0()
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(accent_color(accent, t.dark))
+            .bg(accent_fill(accent, t.dark))
             .when(selected, |s| {
                 s.child(
                     Icon::new(IconName::Check)
@@ -143,9 +145,10 @@ pub fn accent_picker(cx: &App) -> Div {
             });
         gpui_component::button::Button::new(key)
             .ghost()
-            .size(t.control)
-            .border_1()
-            .border_color(t.colors.border.opacity(0.))
+            .size(side)
+            .rounded(side)
+            .border_2()
+            .border_color(accent_fill(accent, t.dark).opacity(if selected { 1. } else { 0. }))
             .px_0()
             .tab_stop(true)
             .toggled(selected)
@@ -162,7 +165,7 @@ pub fn accent_picker(cx: &App) -> Div {
         .flex()
         .items_center()
         .gap_y(t.gap)
-        .w(t.control * count + t.gap * (count - 1.))
+        .w(side * count + t.gap * (count - 1.))
         .max_w_full()
         .min_w_0()
         .gap_x(px(6.))
@@ -214,11 +217,9 @@ fn appearance_rows(cx: &App, row: &impl Fn(&'static str, Div) -> Div) -> Div {
     );
     let font = ui::row(cx)
         .gap_0()
-        .p(px(3.))
-        .rounded(t.panel_radius)
-        .bg(t.colors.surface)
-        .border_1()
-        .border_color(t.colors.border)
+        .p(px(4.))
+        .rounded(t.control)
+        .bg(t.colors.control)
         .child(
             ui::icon_button("tn-smaller", IconName::Minus, tr(cx, "tn-smaller"), cx)
                 .disabled(current.font_size <= 12)
@@ -253,7 +254,7 @@ fn appearance_rows(cx: &App, row: &impl Fn(&'static str, Div) -> Div) -> Div {
         .child(row("tn-mode", mode_picker(cx)))
         .child(row("tn-palette", palette_picker(cx)))
         .child(row("tn-accent", accent_picker(cx)))
-        .child(ui::divider(cx))
+        .child(ui::divider(cx).my(t.gap))
         .child(row("tn-density", density))
         .child(row(
             "tn-text-size",

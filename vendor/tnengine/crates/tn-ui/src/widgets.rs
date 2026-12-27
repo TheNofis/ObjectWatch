@@ -1,6 +1,8 @@
 //! Готовые элементы возвращают обычные типы GPUI и допускают дальнейшую настройку.
 use crate::{tokens, tr};
-use gpui::{App, Div, ElementId, Entity, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    App, Div, ElementId, Entity, FontWeight, Hsla, SharedString, Window, div, prelude::*, px,
+};
 use gpui_component::{
     Icon, Sizable, WindowExt,
     button::{Button, ButtonVariants},
@@ -33,13 +35,16 @@ pub fn panel(cx: &App) -> Div {
         .p(t.padding)
 }
 
-/// Самостоятельная группа с границей.
+/// Самостоятельная группа, которая парит над фоном окна.
 pub fn card(cx: &App) -> Div {
+    raise(panel(cx), cx).rounded(tokens(cx).panel_radius)
+}
+
+/// Поднимает элемент над фоном окна: светлая поверхность и мягкая тень.
+/// Подходит для групп выбора вне карточек. Внутри карточки тень не нужна.
+pub fn raise<E: Styled>(element: E, cx: &App) -> E {
     let t = tokens(cx);
-    panel(cx)
-        .border_1()
-        .border_color(t.colors.border)
-        .rounded(t.panel_radius)
+    element.bg(t.colors.surface).shadow(t.shadow())
 }
 
 /// Горизонтальный разделитель.
@@ -95,9 +100,13 @@ pub fn announcement(id: impl Into<ElementId>, message: impl Into<SharedString>) 
 
 /// Кнопка с текстом. Вариант и обработчик задаёт вызывающий код.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    let t = tokens(cx);
     Button::new(id)
         .label(label)
-        .h(tokens(cx).control)
+        .h(t.control)
+        .px(t.padding * 0.8)
+        .rounded(t.control)
+        .font_weight(FontWeight::MEDIUM)
         .tab_stop(true)
 }
 
@@ -114,6 +123,7 @@ pub fn icon_button(
         .ghost()
         .icon(icon)
         .size(t.control)
+        .rounded(t.control)
         .border_1()
         .border_color(t.colors.border.opacity(0.))
         .tab_stop(true)
@@ -127,7 +137,8 @@ pub fn input(state: &Entity<InputState>, cx: &App) -> Input {
     Input::new(state)
         .h(t.control)
         .min_h(t.control)
-        .border_color(t.input_outline())
+        .px(t.padding * 0.6)
+        .bg(t.colors.control)
 }
 
 /// Поиск с очисткой. Запрос и фильтрация принадлежат экрану.
@@ -143,9 +154,7 @@ pub fn search(state: &Entity<InputState>, cx: &App) -> Input {
 
 /// Группа подписи и произвольного элемента ввода.
 pub fn field(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
-    column(cx)
-        .child(div().font_weight(FontWeight::MEDIUM).child(label.into()))
-        .child(control)
+    column(cx).child(label.into()).child(control)
 }
 
 /// Строка настроек с переносом управления при недостатке ширины.
@@ -203,6 +212,21 @@ pub fn toggle_row(
         .child(toggle(id, label, checked).on_change(move |value, w, cx| on_change(value, w, cx)))
 }
 
+/// Круглая подложка для значка в тон его цвета. Выделяет сообщение,
+/// пустое состояние или строку списка.
+pub fn badge(mark: impl IntoElement, color: Hsla, cx: &App) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .size(tokens(cx).control * 1.35)
+        .rounded_full()
+        .bg(color.opacity(0.12))
+        .text_color(color)
+        .child(mark)
+}
+
 /// Состояние пустой выборки или сбоя.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -229,6 +253,7 @@ pub fn state_view(state: State, detail: impl Into<SharedString>, cx: &App) -> Di
     } else {
         Icon::new(icon).large().text_color(color).into_any_element()
     };
+    let mark = badge(mark, color, cx);
     let title = tr(cx, key);
     let detail = detail.into();
     column(cx)
