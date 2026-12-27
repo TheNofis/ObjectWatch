@@ -204,7 +204,6 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .when(side == 0, |el| el.border_r_1().border_color(colors.border))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |s, _, _, cx| {

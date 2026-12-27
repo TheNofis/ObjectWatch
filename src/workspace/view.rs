@@ -145,7 +145,21 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).colors;
         let compact = window.viewport_size().width < px(1150.);
-        let short = window.viewport_size().height < px(730.);
+        let split = self.split.read(cx).sizes();
+        let narrow = [0, 1].map(|side| split.get(side).is_none_or(|width| *width < px(460.)));
+        let narrow_queue = split.iter().copied().sum::<Pixels>() < px(920.);
+        let queue = self.queue(narrow_queue, cx);
+        let (open_queue, closed_queue) = if self.collapsed {
+            (None, Some(queue))
+        } else {
+            (Some(queue), None)
+        };
+        let empty_queue = self.transfers.ids(self.history).len() == 0;
+        let (min_queue, default_queue) = if empty_queue {
+            (px(96.), px(96.))
+        } else {
+            (px(160.), px(323.))
+        };
         v_flex()
             .size_full()
             .track_focus(&self.focus)
@@ -218,25 +232,71 @@ impl Render for Workspace {
                 },
             )
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_stretch()
-                    .when(self.sidebar, |el| el.child(self.sidebar(compact, cx)))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .items_stretch()
-                                    .child(self.pane(0, compact, cx))
-                                    .child(self.pane(1, compact, cx)),
-                            )
-                            .child(self.queue(compact, short, cx)),
-                    ),
+                div().flex_1().min_h_0().child(
+                    h_resizable("workspace-columns")
+                        .child(
+                            resizable_panel()
+                                .visible(self.sidebar)
+                                .size(px(226.))
+                                .size_range(px(160.)..px(if compact { 240. } else { 400. }))
+                                .fixed()
+                                .child(self.sidebar(cx)),
+                        )
+                        .child(
+                            resizable_panel().child(
+                                v_flex()
+                                    .size_full()
+                                    .child(
+                                        div().flex_1().min_h_0().child(
+                                            // A new id drops the measured height of the other queue view.
+                                            v_resizable((
+                                                "workspace-rows",
+                                                usize::from(empty_queue),
+                                            ))
+                                            .on_resize(cx.listener(
+                                                |s, rows: &Entity<ResizableState>, _, cx| {
+                                                    if let Some(height) =
+                                                        rows.read(cx).sizes().get(1)
+                                                    {
+                                                        s.queue_height = Some(*height);
+                                                    }
+                                                },
+                                            ))
+                                            .child(
+                                                h_resizable("workspace-panes")
+                                                    .with_state(&self.split)
+                                                    .children([0, 1].map(|side| {
+                                                        resizable_panel()
+                                                            .size_range(px(240.)..Pixels::MAX)
+                                                            .child(self.pane(
+                                                                side,
+                                                                narrow[side],
+                                                                cx,
+                                                            ))
+                                                    })),
+                                            )
+                                            .when_some(open_queue, |el, queue| {
+                                                el.child(
+                                                    resizable_panel()
+                                                        .size(
+                                                            self.queue_height
+                                                                .unwrap_or(default_queue),
+                                                        )
+                                                        .size_range(
+                                                            min_queue
+                                                                ..window.viewport_size().height
+                                                                    - px(360.),
+                                                        )
+                                                        .fixed()
+                                                        .child(queue),
+                                                )
+                                            }),
+                                        ),
+                                    )
+                                    .children(closed_queue),
+                            ),
+                        ),
+                ),
             )
     }
 }

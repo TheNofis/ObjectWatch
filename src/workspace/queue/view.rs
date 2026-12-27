@@ -147,12 +147,7 @@ impl Workspace {
             )
     }
 
-    pub(in crate::workspace) fn queue(
-        &self,
-        compact: bool,
-        short: bool,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    pub(in crate::workspace) fn queue(&self, compact: bool, cx: &Context<Self>) -> Div {
         let colors = tokens(cx).colors;
         let totals = self.transfers.summary();
         let queue = v_flex()
@@ -179,7 +174,7 @@ impl Workspace {
             } else {
                 tr(cx, "ow-f5")
             };
-            return queue.h(px(96.)).child(
+            return queue.size_full().child(
                 h_flex()
                     .flex_1()
                     .justify_center()
@@ -203,7 +198,7 @@ impl Workspace {
         .flex_1()
         .min_h_0();
         queue
-            .h(px(if short { 200. } else { 323. }))
+            .size_full()
             .child(headings(cx, width, compact))
             .child(content)
             .child(footer(cx, totals, self.transfers.attention()))

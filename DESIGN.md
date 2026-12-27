@@ -75,7 +75,7 @@ The native GPUI workspace keeps both locations in view. Warm white names stand o
 
 **Key Characteristics**
 
-- Equal file panes above a shared queue
+- Resizable file panes, equal by default, above a shared queue
 - Fixed columns for changing numbers
 - Inline recovery beside the affected file
 
@@ -95,10 +95,12 @@ GPUI resolves `.SystemUIFont` on each desktop. Use the bold brand size for Objec
 
 ## Layout
 
-The [Linux workspace](docs/workspace.png) opens at 1440 × 900 with a minimum of 860 × 560. A 54px action bar spans the window. A collapsible sidebar (226px) sits beside the two panes. The queue spans both panes below their summaries.
+The [Linux workspace](docs/workspace.png) opens at 1440 × 900 with a minimum of 860 × 560. A 54px action bar spans the window. A collapsible sidebar (226px by default) sits beside the two panes. The queue spans both panes below their summaries.
 
-- Below 1150px wide, narrow the sidebar to 186px, reduce the brand to 15px and hide the destination label, Modified, Speed and ETA. Keep Route, Status and Progress.
-- Below 730px tall, reduce a populated queue from 323px to 200px. An empty tab uses 96px for the tab strip and a hint. A collapsed queue uses 50px.
+- Drag the dividers to resize the sidebar (160–400px), the file panes (at least 240px each) and the queue. Sizes last until the app closes.
+- Below 1150px wide, limit the sidebar to 240px, reduce the brand to 15px and hide the destination label.
+- Hide Modified in a file pane narrower than 460px. Hide Speed and ETA in a queue narrower than 920px. Keep Route, Status and Progress.
+- A populated queue opens at 323px and shrinks to 160px. An empty tab opens at 96px, its minimum, for the tab strip and a hint. Always leave 360px of the window height above the queue. A collapsed queue uses 50px and has no divider.
 - Match each header to its rows. Inset file columns by 18px and queue columns by 16px. Leave 8px between file icons and names, and 4px between small button icons and labels.
 
 ## Elevation & Depth

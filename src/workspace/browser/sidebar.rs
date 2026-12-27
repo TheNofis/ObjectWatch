@@ -52,11 +52,7 @@ fn heading(colors: Colors, label: SharedString) -> Div {
 }
 
 impl Workspace {
-    pub(in crate::workspace) fn sidebar(
-        &self,
-        compact: bool,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    pub(in crate::workspace) fn sidebar(&self, cx: &Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).colors;
         let home = dirs::home_dir().unwrap_or_default();
         let current = self.panes[self.active]
@@ -147,11 +143,8 @@ impl Workspace {
                 list.child(self.bookmark_row(i, bookmark, current.as_ref() == Some(bookmark), cx));
         }
         v_flex()
-            .w(px(if compact { 186. } else { 226. }))
-            .flex_shrink_0()
+            .size_full()
             .bg(colors.sidebar)
-            .border_r_1()
-            .border_color(colors.border)
             .pb_2()
             .child(list)
             .child(

@@ -36,6 +36,7 @@ Use an endpoint you trust with the selected account. ObjectWatch can use default
 
 The left pane starts in your home folder. The first connection opens on the right. To open another account, focus the pane to replace and choose the connection. Click a path to enter an absolute local or server path, or an S3 location such as `s3://studio-store/2026/Coastline/`.
 
+- **Resize.** Drag the divider beside the sidebar, between the file panes or above **Transfers**. Sizes reset when you restart the app.
 - **Transfer.** Select files or folders in the source pane. Hover over **Upload**, **Download** or **Copy** to check the destination path. Click the button or drag files to the destination pane. You can also drop files from the desktop. Hover over a route in **Transfers** to see the original paths, even after switching tabs.
 - **Resolve a conflict.** In **Transfers**, choose **Resolve** and then **Skip**, **Keep both** with a new name, or **Replace**. Failed jobs have details and a retry action.
 - **Share.** Select one S3 object and choose **Share link**. Set a download lifetime from 1 minute to 7 days, or copy an unsigned URL for someone who already has access. Treat a [presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) as a secret. It can expire sooner if the signing credentials expire.

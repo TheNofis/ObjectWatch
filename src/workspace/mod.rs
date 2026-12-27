@@ -32,7 +32,9 @@ use tnengine::assets::IconName as I;
 use tnengine::components::{
     Disableable, Icon, Sizable, TitleBar, WindowExt,
     button::{Button, ButtonVariants},
-    h_flex, v_flex,
+    h_flex,
+    resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
+    v_flex,
 };
 use tnengine::gpui::{prelude::*, *};
 
@@ -119,6 +121,8 @@ pub struct Workspace {
     history: bool,
     collapsed: bool,
     sidebar: bool,
+    split: Entity<ResizableState>,
+    queue_height: Option<Pixels>,
     tray: Option<tray::Tray>,
     dialog: Option<PendingRead>,
     writes: HashMap<uuid::Uuid, Option<String>>,
@@ -155,6 +159,8 @@ impl Workspace {
             history: false,
             collapsed: false,
             sidebar: true,
+            split: cx.new(|_| ResizableState::default()),
+            queue_height: None,
             tray: tray::Tray::new(window, cx)
                 .map_err(|e| eprintln!("Tray unavailable: {e}"))
                 .ok(),
